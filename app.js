@@ -1721,10 +1721,70 @@
   // ---------- Pengaturan ----------
   var userOwnerCache=[];
   function resetFormUserOwner(){var f=$('#formUserOwner');if(!f)return;f.reset();f.elements.id_user.value='';$('#judulFormUserOwner').textContent='Tambah pengguna';f.elements.status.value='AKTIF';f.elements.peran.value='KASIR';}
-  function muatDaftarUserOwner(){var box=$('#statusUserOwner'),list=$('#daftarUserOwner'),token=tokenAktif();if(!box||!list||!token||!isOwner())return;box.textContent='Memuat daftar pengguna dari GAS...';
-    KPGApi.call('listUser',{token:token}).then(function(res){userOwnerCache=Array.isArray(res.users)?res.users:[];return KPGApi.call('listCabang',{token:token});}).then(function(res){var cabang=Array.isArray(res.data)?res.data:(Array.isArray(res.cabang)?res.cabang:(Array.isArray(res.rows)?res.rows:[])),sel=$('#pilihCabangUserOwner');sel.innerHTML=cabang.filter(function(c){return String(c.status||'').toUpperCase()==='AKTIF';}).map(function(c){return '<option value="'+esc(c.id_cabang)+'">'+esc(c.nama_cabang||c.id_cabang)+'</option>';}).join('');
-      list.innerHTML='<div class="tabel-bungkus"><table><thead><tr><th>Nama</th><th>Username</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+userOwnerCache.map(function(u){return '<tr><td>'+esc(u.nama)+'</td><td>'+esc(u.username)+'</td><td>'+esc(u.peran)+'</td><td>'+esc(u.id_cabang)+'</td><td>'+esc(u.status)+'</td><td><button type="button" class="tombol" data-edit-user="'+esc(u.id_user)+'">Edit</button> <button type="button" class="tombol" data-reset-user="'+esc(u.id_user)+'">Reset password</button> <button type="button" class="tombol bahaya" data-disable-user="'+esc(u.id_user)+'">Nonaktifkan</button></td></tr>';}).join('')+'</tbody></table></div>';box.textContent='Daftar pengguna berhasil dimuat ('+userOwnerCache.length+').';
-    }).catch(function(err){box.textContent='Gagal memuat pengguna/cabang: '+err.message;list.innerHTML='';});}
+  function isiDropdownCabangUserOwner(daftarCabang) {
+    var sel = $('#pilihCabangUserOwner');
+    if (!sel) return;
+    var aktif = (Array.isArray(daftarCabang) ? daftarCabang : []).filter(function (c) {
+      return String(c.status || 'AKTIF').toUpperCase() === 'AKTIF';
+    });
+    sel.innerHTML = aktif.length
+      ? aktif.map(function (c) {
+          return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>';
+        }).join('')
+      : '<option value="">-- Tidak ada cabang aktif --</option>';
+  }
+
+  function muatDaftarUserOwner() {
+    var box = $('#statusUserOwner'), list = $('#daftarUserOwner'), token = tokenAktif();
+    if (!box || !list || !isOwner()) return;
+
+    if (Array.isArray(D.cabang) && D.cabang.length) {
+      isiDropdownCabangUserOwner(D.cabang);
+    }
+
+    if (!token) {
+      box.textContent = 'Sesi online tidak ditemukan. Silakan login online terlebih dahulu.';
+      return;
+    }
+
+    box.textContent = 'Memuat daftar pengguna dan cabang dari GAS...';
+
+    Promise.all([
+      KPGApi.call('listUser', { token: token }).catch(function (err) { return { _err: err }; }),
+      KPGApi.call('listCabang', { token: token }).catch(function (err) { return { _err: err }; })
+    ]).then(function (hasil) {
+      var resUser = hasil[0];
+      var resCabang = hasil[1];
+
+      if (!resCabang._err) {
+        var cabang = Array.isArray(resCabang.data) ? resCabang.data
+          : (Array.isArray(resCabang.cabang) ? resCabang.cabang
+          : (Array.isArray(resCabang.rows) ? resCabang.rows : []));
+        if (cabang.length) {
+          D.cabang = cabang;
+          simpan();
+          isiDropdownCabangUserOwner(cabang);
+        }
+      }
+
+      if (resUser._err) {
+        box.textContent = 'Gagal memuat pengguna: ' + resUser._err.message + ' (Pastikan Web App GAS sudah di-deploy ke versi terbaru).';
+        list.innerHTML = '';
+        return;
+      }
+
+      userOwnerCache = Array.isArray(resUser.users) ? resUser.users : [];
+      list.innerHTML = '<div class="tabel-bungkus"><table><thead><tr><th>Nama</th><th>Username</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' +
+        userOwnerCache.map(function (u) {
+          return '<tr><td>' + esc(u.nama) + '</td><td>' + esc(u.username) + '</td><td>' + esc(u.peran) + '</td><td>' + esc(u.id_cabang) + '</td><td>' + esc(u.status) + '</td><td>' +
+            '<button type="button" class="tombol" data-edit-user="' + esc(u.id_user) + '">Edit</button> ' +
+            '<button type="button" class="tombol" data-reset-user="' + esc(u.id_user) + '">Reset password</button> ' +
+            '<button type="button" class="tombol bahaya" data-disable-user="' + esc(u.id_user) + '">Nonaktifkan</button></td></tr>';
+        }).join('') +
+        '</tbody></table></div>';
+      box.textContent = 'Daftar pengguna berhasil dimuat (' + userOwnerCache.length + ').';
+    });
+  }
   function renderAtur(){var f=$('#formToko');['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!isOwner();var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!isOwner();if(isOwner())muatDaftarUserOwner();}
 
   function eksporProdukCSV() {
