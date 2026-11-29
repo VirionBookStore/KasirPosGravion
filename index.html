@@ -91,7 +91,10 @@
         <aside class="keranjang" id="panelKeranjang">
           <header class="ker-kepala">
             <div><h2>Pesanan <span id="kerNomor" class="nomor">#0001</span></h2><span class="redup kecil" id="kerJumlah">0 item</span></div>
-            <button class="tautan" id="btnKosongkan"><svg data-icon-svg="cart-clear" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Kosongkan</button>
+            <div style="display:flex;gap:10px;align-items:center">
+              <button class="tautan" type="button" id="btnReturTukar" title="Tukar / Retur Barang (Wajib Password Owner)">⇄ Tukar/Retur</button>
+              <button class="tautan" id="btnKosongkan"><svg data-icon-svg="cart-clear" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Kosongkan</button>
+            </div>
           </header>
           <ul class="ker-daftar" id="kerDaftar"></ul>
           <div class="ker-ringkas">
@@ -255,6 +258,6 @@
 <script src="storage.js"></script>
   <script src="api.js?v=1.2.3-user"></script>
   <script src="tema.js"></script>
-  <script src="app.js?v=1.2.4-mobile"></script>
+  <script src="app.js?v=1.2.5-retur-edit"></script>
 </body>
 </html>
