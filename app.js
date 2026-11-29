@@ -1500,7 +1500,7 @@
     var owner = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'owner');
     var admin = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'admin');
     // Owner dapat melihat semua cabang; Admin hanya cabang yang ditugaskan.
-    var selectedBranch = (owner || admin) ? String(filterKatalogOwner || (admin ? (D.id_cabang_aktif || pengguna.id_cabang || '') : 'SEMUA')) : 'SEMUA;
+    var selectedBranch = (owner || admin) ? String(filterKatalogOwner || (admin ? (D.id_cabang_aktif || pengguna.id_cabang || '') : 'SEMUA')) : 'SEMUA';
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
