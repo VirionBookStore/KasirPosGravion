@@ -2402,8 +2402,7 @@
       });
     };
     
-    $('#btnContoh').onclick = function () { if (confirm('Ganti data dengan data contoh?')) { D = dataContoh(); simpan(); tampilMasuk(); } };
-    $('#btnReset').onclick = function () { if (confirm('Yakin hapus SEMUA data? Backup dulu ya.')) { D = dataKosong(); simpan(); toast('Data dikosongkan. PIN admin: 1234'); tampilMasuk(); } };
+    // Tombol data contoh dan hapus semua data sengaja dinonaktifkan demi keamanan.
     
     var btnAudit = $('#btnAuditIntegritas');
     if (btnAudit) btnAudit.onclick = function () {
