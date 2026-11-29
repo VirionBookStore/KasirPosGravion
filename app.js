@@ -919,13 +919,16 @@ sel.value = cabangTransaksiAktif || '';
     requestId = requestId == null ? ++nomorPermintaanCabangKasir : requestId;
     var token = tokenAktif();
     var rid = requestId, cabang = String(idCabang || '');
-    var cachePromise = dataKatalogServer.length
-      ? Promise.resolve(dataKatalogServer)
-      : (window.KPGStorage && KPGStorage.getMeta
-        ? KPGStorage.getMeta('catalog:v3:SEMUA').then(function (cached) {
+    var cachePromise = window.KPGStorage && KPGStorage.getMeta
+      ? KPGStorage.getMeta('catalog:v3:CABANG:' + cabang).then(function (cachedCabang) {
+          var branchRows = Array.isArray(cachedCabang) ? cachedCabang : (cachedCabang && Array.isArray(cachedCabang.data) ? cachedCabang.data : []);
+          if (branchRows.length) return branchRows;
+          if (dataKatalogServer.length) return dataKatalogServer;
+          return KPGStorage.getMeta('catalog:v3:SEMUA').then(function (cached) {
             return Array.isArray(cached) ? cached : (cached && Array.isArray(cached.data) ? cached.data : []);
-          }).catch(function () { return []; })
-        : Promise.resolve([]));
+          });
+        }).catch(function () { return dataKatalogServer.length ? dataKatalogServer : []; })
+      : Promise.resolve(dataKatalogServer);
 
     // LOCAL-FIRST: tampilkan cache cabang segera; refresh server berjalan terpisah.
     return cachePromise.then(function (rows) {
@@ -954,7 +957,9 @@ sel.value = cabangTransaksiAktif || '';
             D.stokPerCabang[cabang]={};
             D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
             produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
-            renderPOS(); simpan().catch(function(e){console.warn('Snapshot cabang belum tersimpan:',e);});
+            renderPOS();
+            if (window.KPGStorage && KPGStorage.setMeta) KPGStorage.setMeta('catalog:v3:CABANG:' + cabang, {data:r.data, savedAt:Date.now()}).catch(function(e){console.warn('Cache cabang gagal disimpan:',e);});
+            simpan().catch(function(e){console.warn('Snapshot cabang belum tersimpan:',e);});
           }
         }).catch(function(e){ console.warn('Background refresh cabang gagal:',e); });
         return D.produk;
@@ -972,7 +977,11 @@ sel.value = cabangTransaksiAktif || '';
         D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
         produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
         tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false;
-        renderPOS(); return simpan().then(function(){return D.produk;});
+        renderPOS();
+        var saveBranchCache = window.KPGStorage && KPGStorage.setMeta
+          ? KPGStorage.setMeta('catalog:v3:CABANG:' + cabang, {data:r.data, savedAt:Date.now()}).catch(function(e){console.warn('Cache cabang gagal disimpan:',e);})
+          : Promise.resolve();
+        return saveBranchCache.then(function(){return simpan();}).then(function(){return D.produk;});
       });
     }).catch(function(err){
       if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;renderPOS();}
@@ -2550,9 +2559,14 @@ sel.value = cabangTransaksiAktif || '';
         })
         .then(function () {
           renderPOS();
+          // Sinkronisasi manual juga memperbarui cache katalog cabang yang sedang dipilih.
+          if (['owner','admin'].includes(String(pengguna && pengguna.peran || '').toLowerCase()) && cabangTransaksiAktif)
+            return muatBarangUntukCabang(cabangTransaksiAktif);
+          if (pengguna && pengguna.peran === 'owner' && !cabangTransaksiAktif)
+            return muatSemuaBarangOwner();
           if ($('#hal-produk').classList.contains('aktif')) return muatKatalogServer(true);
         })
-        .then(function () { toast('Sinkronisasi manual selesai.'); })
+        .then(function () { toast('Sinkronisasi manual selesai. Cache katalog cabang diperbarui.'); })
         .catch(function (err) { toast('Gagal sinkronisasi: ' + err.message); })
         .finally(function () { btnSyncManual.disabled = false; });
     };
