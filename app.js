@@ -501,13 +501,10 @@
     $('#namaTokoNav').textContent = D.toko.nama;
     document.querySelectorAll('[data-hal]').forEach(function (b) {
       var hal = b.dataset.hal;
-      b.hidden = (hal === 'riwayat' && k.peran !== 'owner') ||
-        (hal === 'laporan' && k.peran === 'kasir') ||
-        (hal === 'produk' && k.peran === 'owner' ? false : (hal === 'produk' && false)) ||
-        (hal === 'atur' && false);
+      var role = String(k.peran || 'kasir').toLowerCase();
+      b.hidden = (hal === 'riwayat' && role !== 'owner') ||
+        (hal === 'laporan' && role === 'kasir');
     });
-    // Produk dan Atur tersedia untuk semua role; isi Atur akan dibatasi saat render.
-    document.querySelectorAll('[data-hal="produk"],[data-hal="atur"]').forEach(function(b){b.hidden=false;});
     var tg = $('#tglHariIni'); if (tg) tg.textContent = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     var av = $('#avatarKasir'); if (av) av.textContent = inisial(k.nama);
     var avM = $('#avPenggunaMobile'); if (avM) avM.textContent = inisial(k.nama);
@@ -632,8 +629,9 @@
 
   // ---------- Navigasi ----------
     function buka(hal) {
-    if (hal === 'riwayat' && !isOwner()) { toast('Riwayat hanya dapat diakses OWNER.'); return; }
-    if (hal === 'laporan' && !isAdmin()) { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
+    var role = String(pengguna && pengguna.peran || '').toLowerCase();
+    if (hal === 'riwayat' && role !== 'owner') { toast('Riwayat hanya dapat diakses OWNER.'); return; }
+    if (hal === 'laporan' && role === 'kasir') { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
     $$('.hal').forEach(function (s) { s.classList.toggle('aktif', s.id === 'hal-' + hal); });
     try { $('main').scrollTop = 0; } catch (e) {}
     $$('.nav').forEach(function (b) { b.classList.toggle('aktif', b.dataset.hal === hal); });
@@ -1553,7 +1551,7 @@
         '<span class="katalog-admin-inisial' + (kosong ? ' katalog-foto-kosong' : '') + '" aria-hidden="true">' + esc((nama.trim().charAt(0) || 'P').toUpperCase()) + '</span>';
       return '<article class="katalog-admin-kartu' + (kosong ? ' stok-kosong' : '') + '">' +
         '<div class="katalog-admin-visual">' + foto +
-        '<button class="katalog-admin-edit" type="button" data-edit-kartu="' + esc(id) + '" data-cabang="' + esc(cabang) + '" aria-label="Edit ' + esc(nama) + '" title="Edit produk">✎</button></div>' +
+        (isAdmin() ? '<button class="katalog-admin-edit" type="button" data-edit-kartu="' + esc(id) + '" data-cabang="' + esc(cabang) + '" aria-label="Edit ' + esc(nama) + '" title="Edit produk">✎</button>' : '') + '</div>' +
         '<div class="katalog-admin-info"><div class="katalog-admin-judul">' + esc(nama) + '</div>' +
         '<div class="katalog-admin-detailbar"><div class="katalog-admin-detail-left">' +
         '<div class="katalog-admin-meta">' + esc(namaCabang) + '</div>' +
@@ -2301,8 +2299,8 @@
 
     $('#cariKelola').oninput = function () { katalogVisibleCount = katalogPageSize; renderKelola(); };
     $('#btnScanKatalog').onclick = bukaScannerKatalog;
-    $('#btnTambahProduk').onclick = function () { formProduk(null); };
-    $('#btnKategori').onclick = formKategori;
+    $('#btnTambahProduk').onclick = function () { if(!isAdmin()){toast('Edit produk hanya untuk ADMIN/OWNER.');return;} formProduk(null); };
+    $('#btnKategori').onclick = function () { if(!isAdmin()){toast('Kategori hanya untuk ADMIN/OWNER.');return;} formKategori(); };
     $('#tabelProduk').onclick = function (e) {
       var more = e.target.closest('[data-muat-lagi]');
       if (more) { katalogVisibleCount += katalogPageSize; renderKelola(); return; }
