@@ -2349,6 +2349,7 @@
           if (pengguna && pengguna.peran === 'owner') {
             produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
           }
+          katalogLastFetchAt = 0;
           if (window.KPGStorage && x.client_id) KPGStorage.removeOutbox(x.client_id).catch(function () {});
           x.status = 'DIBATALKAN';
           x.alasan_batal = alasan;
