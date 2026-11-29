@@ -511,8 +511,8 @@
     var nmM = $('#nmPenggunaMobile'); if (nmM) nmM.textContent = k.nama;
     var prM = $('#prPenggunaMobile'); if (prM) prM.textContent = String(k.peran || 'kasir').toUpperCase() + (k.id_cabang ? ' · Cabang ' + k.id_cabang : ' · Semua Cabang');
     var pilihCabangPos = $('#pilihCabangTransaksi');
-    if (pilihCabangPos) pilihCabangPos.hidden = k.peran !== 'owner';
-    if (k.peran === 'owner') siapkanPilihCabangTransaksi();
+    if (pilihCabangPos) pilihCabangPos.hidden = !['owner','admin'].includes(String(k.peran||'').toLowerCase());
+    if (['owner','admin'].includes(String(k.peran||'').toLowerCase())) siapkanPilihCabangTransaksi();
     buka('kasir');
     syncPending();
   }
@@ -809,14 +809,15 @@
     var sel = $('#pilihCabangTransaksi');
     if (!sel) return;
     daftarCabangTransaksi = Array.isArray(D.cabang) ? D.cabang.slice() : daftarCabangTransaksi;
-    sel.innerHTML = '<option value="">Semua cabang · pilih sebelum bayar</option>' +
+    var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
+    sel.innerHTML = (adminMode ? '' : '<option value="">Semua cabang · pilih sebelum bayar</option>') +
       daftarCabangTransaksi.map(function (c) {
         return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>';
       }).join('');
     sel.value = cabangTransaksiAktif || '';
     sel.onchange = function () {
       var id = String(sel.value || '');
-      if (!(pengguna && pengguna.peran === 'owner')) return;
+      if (!(pengguna && ['owner','admin'].includes(String(pengguna.peran||'').toLowerCase()))) return;
       // Jangan izinkan keranjang dari cabang A dijual memakai stok cabang B.
       // Pertahankan pilihan cabang sebelumnya sampai keranjang diselesaikan/dikosongkan.
       var cabangSebelumnya = String(cabangTransaksiAktif || '');
@@ -1309,7 +1310,8 @@
         renderKelola();
       };
     }
-    var opts = '<option value="SEMUA">Semua cabang</option>' + cabang.map(function (x) {
+    var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
+    var opts = (adminMode ? '' : '<option value="SEMUA">Semua cabang</option>') + cabang.map(function (x) {
       return '<option value="' + esc(x.id_cabang) + '">' + esc(x.nama_cabang || x.id_cabang) + ' (' + esc(x.id_cabang) + ')</option>';
     }).join('');
     sel.innerHTML = opts;
@@ -1495,9 +1497,10 @@
   function renderKelola() {
     var input = $('#cariKelola');
     var q = String(input && input.value || '').toLowerCase().trim();
-    var owner = !!(pengguna && pengguna.peran === 'owner');
-    // Semua role dapat melihat stok dari seluruh cabang; filter khusus Owner tetap berlaku.
-    var selectedBranch = owner ? String(filterKatalogOwner || 'SEMUA') : 'SEMUA';
+    var owner = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'owner');
+    var admin = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'admin');
+    // Owner dapat melihat semua cabang; Admin hanya cabang yang ditugaskan.
+    var selectedBranch = (owner || admin) ? String(filterKatalogOwner || (admin ? (D.id_cabang_aktif || pengguna.id_cabang || '') : 'SEMUA')) : 'SEMUA;
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
