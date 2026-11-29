@@ -625,6 +625,9 @@
 
   // ---------- Navigasi ----------
   function buka(hal) {
+    if (pengguna) {
+      $('.samping .nav').forEach(function(b){var h=b.dataset.hal;b.hidden=(h==='riwayat'&&!isOwner())||(h==='laporan'&&!isAdmin());});
+    }
     if (hal === 'riwayat' && !isOwner()) { toast('Riwayat hanya dapat diakses OWNER.'); return; }
     if (hal === 'laporan' && !isAdmin()) { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
     if (hal === 'atur' && !pengguna) { toast('Silakan login terlebih dahulu.'); return; }
