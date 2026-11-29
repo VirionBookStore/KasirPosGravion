@@ -624,14 +624,9 @@
   }
 
   // ---------- Navigasi ----------
-  function buka(hal) {
-    if (pengguna) {
-      $('.samping .nav').forEach(function(b){var h=b.dataset.hal;b.hidden=(h==='riwayat'&&!isOwner())||(h==='laporan'&&!isAdmin());});
-    }
-    if (hal === 'riwayat' && !isOwner()) { toast('Riwayat hanya dapat diakses OWNER.'); return; }
-    if (hal === 'laporan' && !isAdmin()) { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
-    if (hal === 'produk') { var readOnlyKasir=!!(pengguna&&pengguna.peran==='kasir'); ['btnTambahProduk','btnKategori'].forEach(function(id){var el=$('#'+id);if(el)el.hidden=readOnlyKasir;}); }
-    if (hal === 'atur' && !pengguna) { toast('Silakan login terlebih dahulu.'); return; }
+    function buka(hal) {
+    if (hal === 'produk' && !isOwner()) { toast('Menu Produk hanya dapat diakses OWNER.'); return; }
+    if (hal === 'atur' && !isAdmin()) { toast('Menu Pengaturan hanya dapat diakses ADMIN/OWNER.'); return; }
     $$('.hal').forEach(function (s) { s.classList.toggle('aktif', s.id === 'hal-' + hal); });
     try { $('main').scrollTop = 0; } catch (e) {}
     $$('.nav').forEach(function (b) { b.classList.toggle('aktif', b.dataset.hal === hal); });
@@ -1496,7 +1491,7 @@
     var input = $('#cariKelola');
     var q = String(input && input.value || '').toLowerCase().trim();
     var owner = !!(pengguna && pengguna.peran === 'owner');
-    var selectedBranch = owner ? String(filterKatalogOwner || 'SEMUA') : 'SEMUA';
+    var selectedBranch = owner ? String(filterKatalogOwner || 'SEMUA') : String((pengguna && pengguna.id_cabang) || D.id_cabang_aktif || '');
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
@@ -1551,7 +1546,7 @@
         '<span class="katalog-admin-inisial' + (kosong ? ' katalog-foto-kosong' : '') + '" aria-hidden="true">' + esc((nama.trim().charAt(0) || 'P').toUpperCase()) + '</span>';
       return '<article class="katalog-admin-kartu' + (kosong ? ' stok-kosong' : '') + '">' +
         '<div class="katalog-admin-visual">' + foto +
-        (isAdmin() ? '<button class="katalog-admin-edit" type="button" data-edit-kartu="' + esc(id) + '" data-cabang="' + esc(cabang) + '" aria-label="Edit ' + esc(nama) + '" title="Edit produk">✎</button>' : '') + '</div>' +
+        '<button class="katalog-admin-edit" type="button" data-edit-kartu="' + esc(id) + '" data-cabang="' + esc(cabang) + '" aria-label="Edit ' + esc(nama) + '" title="Edit produk">✎</button></div>' +
         '<div class="katalog-admin-info"><div class="katalog-admin-judul">' + esc(nama) + '</div>' +
         '<div class="katalog-admin-detailbar"><div class="katalog-admin-detail-left">' +
         '<div class="katalog-admin-meta">' + esc(namaCabang) + '</div>' +
