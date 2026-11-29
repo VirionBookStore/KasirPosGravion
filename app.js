@@ -820,8 +820,21 @@
   function siapkanPilihCabangTransaksi() {
     var sel = $('#pilihCabangTransaksi');
     if (!sel) return;
-    daftarCabangTransaksi = Array.isArray(D.cabang) ? D.cabang.slice() : daftarCabangTransaksi;
+    var semuaCabang = Array.isArray(D.cabang) ? D.cabang.slice() : daftarCabangTransaksi.slice();
     var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
+    if (adminMode) {
+      var multi = Array.isArray(pengguna.id_cabang_multi) && pengguna.id_cabang_multi.length
+        ? pengguna.id_cabang_multi.map(String)
+        : (pengguna.id_cabang ? [String(pengguna.id_cabang)] : []);
+      daftarCabangTransaksi = multi.length
+        ? multi.map(function (id) {
+            var ketemu = semuaCabang.find(function (c) { return String(c.id_cabang) === id; });
+            return ketemu || { id_cabang: id, nama_cabang: id === 'TV002' ? 'Toko Miko' : (id === 'PV002' ? 'Pam Miko' : id) };
+          })
+        : semuaCabang;
+    } else {
+      daftarCabangTransaksi = semuaCabang;
+    }
 if (adminMode && (!cabangTransaksiAktif || !daftarCabangTransaksi.some(function (c) { return String(c.id_cabang) === String(cabangTransaksiAktif); }))) {
   cabangTransaksiAktif = daftarCabangTransaksi.length ? String(daftarCabangTransaksi[0].id_cabang) : '';
 }
@@ -1328,7 +1341,20 @@ sel.value = cabangTransaksiAktif || '';
         renderKelola();
       };
     }
-    var opts = '<option value="SEMUA">Semua cabang</option>' + cabang.map(function (x) {
+    var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
+    var daftarKatalog = Array.isArray(cabang) ? cabang.slice() : [];
+    if (adminMode) {
+      var multi = Array.isArray(pengguna.id_cabang_multi) && pengguna.id_cabang_multi.length
+        ? pengguna.id_cabang_multi.map(String)
+        : (pengguna.id_cabang ? [String(pengguna.id_cabang)] : []);
+      if (multi.length) {
+        daftarKatalog = multi.map(function (id) {
+          var ketemu = daftarKatalog.find(function (c) { return String(c.id_cabang) === id; });
+          return ketemu || { id_cabang: id, nama_cabang: id === 'TV002' ? 'Toko Miko' : (id === 'PV002' ? 'Pam Miko' : id) };
+        });
+      }
+    }
+    var opts = '<option value="SEMUA">Semua cabang</option>' + daftarKatalog.map(function (x) {
       return '<option value="' + esc(x.id_cabang) + '">' + esc(x.nama_cabang || x.id_cabang) + ' (' + esc(x.id_cabang) + ')</option>';
     }).join('');
     sel.innerHTML = opts;
@@ -1340,7 +1366,7 @@ sel.value = cabangTransaksiAktif || '';
     var cacheScope = 'SEMUA';
     var cacheKey = 'catalog:v3:' + cacheScope;
     daftarCabangKatalog = Array.isArray(D.cabang) ? D.cabang.slice() : [];
-    if (daftarCabangKatalog.length) siapkanPilihCabangKatalog(daftarCabangKatalog);
+    siapkanPilihCabangKatalog(daftarCabangKatalog);
     var now = Date.now();
     // Data di memori/IndexedDB menjadi sumber pertama. Jangan panggil GAS lagi
     // setiap kali pengguna berpindah tab.
@@ -2678,10 +2704,11 @@ sel.value = cabangTransaksiAktif || '';
             katalogLastFetchAt = 0;
             return simpan();
           })
-          .then(function () {
-            if ($('#hal-kasir').classList.contains('aktif')) renderPOS();
-            if ($('#hal-produk').classList.contains('aktif')) renderKelola();
-          })
+      .then(function () {
+        if (pengguna && ['owner', 'admin'].indexOf(String(pengguna.peran || '').toLowerCase()) >= 0) siapkanPilihCabangTransaksi();
+        if ($('#hal-kasir').classList.contains('aktif')) renderPOS();
+        if ($('#hal-produk').classList.contains('aktif')) renderKelola();
+      })
           .catch(function (err) {
             // Jika server lambat/offline, biarkan user tetap bekerja dengan data lokal
             console.warn('Sync latar belakang tertunda:', err && err.message ? err.message : err);
