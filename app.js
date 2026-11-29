@@ -1496,7 +1496,8 @@
     var input = $('#cariKelola');
     var q = String(input && input.value || '').toLowerCase().trim();
     var owner = !!(pengguna && pengguna.peran === 'owner');
-    var selectedBranch = owner ? String(filterKatalogOwner || 'SEMUA') : String((pengguna && pengguna.id_cabang) || D.id_cabang_aktif || '');
+    // Semua role dapat melihat stok dari seluruh cabang; filter khusus Owner tetap berlaku.
+    var selectedBranch = owner ? String(filterKatalogOwner || 'SEMUA') : 'SEMUA';
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
