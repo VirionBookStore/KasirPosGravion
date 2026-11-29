@@ -1889,8 +1889,8 @@
       if (e.key === 'Backspace') ketikPin('hapus');
     });
 
-    $('#navBawah').innerHTML = $$('.samping .nav').map(function (b) { return b.outerHTML; }).join('');
-    document.addEventListener('click', function (e) { var n = e.target.closest('.nav'); if (n) buka(n.dataset.hal); });
+    $('#navBawah').innerHTML = $('.samping .nav').map(function (b) { return b.outerHTML; }).join('') + '<button type="button" class="nav nav-mobile-logout" data-mobile-logout="1" aria-label="Logout"><span class="ikon-nav">↪</span><span>Keluar</span></button>';
+    document.addEventListener('click', function (e) { var out=e.target.closest('[data-mobile-logout]'); if(out){ $('#btnKeluar').click(); return; } var n = e.target.closest('.nav'); if (n) buka(n.dataset.hal); });
     $('#btnKeluar').onclick = function () {
       var token = null; try { token = localStorage.getItem('kpg-token'); } catch (er) {}
       if (token) KPGApi.call('logout', { token: token }).catch(function () {});
