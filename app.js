@@ -2071,9 +2071,7 @@
       return String(c.status || 'AKTIF').toUpperCase() === 'AKTIF';
     });
     sel.innerHTML = aktif.length
-      ? aktif.map(function (c) {
-          return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>';
-        }).join('')
+      ? aktif.map(function (c) { return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>'; }).join('')
       : '<option value="">-- Tidak ada cabang aktif --</option>';
   }
 
@@ -2374,10 +2372,10 @@
     $('#tglLaporan').onchange = renderLaporan;
 
     var formUserOwner=$('#formUserOwner');
-    if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:f.elements.id_cabang.value,status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
+    if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
     $('#btnBatalUserOwner').onclick=resetFormUserOwner;$('#btnRefreshUserOwner').onclick=muatDaftarUserOwner;
     $('#daftarUserOwner').onclick=function(e){var edit=e.target.closest('[data-edit-user]'),reset=e.target.closest('[data-reset-user]'),disable=e.target.closest('[data-disable-user]');
-      if(edit){var u=userOwnerCache.find(function(x){return x.id_user===edit.dataset.editUser;});if(!u)return;var f=$('#formUserOwner');f.elements.id_user.value=u.id_user;f.elements.nama.value=u.nama;f.elements.username.value=u.username;f.elements.peran.value=u.peran;f.elements.id_cabang.value=u.id_cabang;f.elements.status.value=u.status;f.elements.password.value='';$('#judulFormUserOwner').textContent='Edit pengguna';f.scrollIntoView({behavior:'smooth',block:'center'});}
+      if(edit){var u=userOwnerCache.find(function(x){return x.id_user===edit.dataset.editUser;});if(!u)return;var f=$('#formUserOwner');f.elements.id_user.value=u.id_user;f.elements.nama.value=u.nama;f.elements.username.value=u.username;f.elements.peran.value=u.peran;Array.from(f.elements.id_cabang_multi.options).forEach(function(o){o.selected=(Array.isArray(u.id_cabang_multi)?u.id_cabang_multi:[u.id_cabang]).indexOf(o.value)>=0;});f.elements.status.value=u.status;f.elements.password.value='';$('#judulFormUserOwner').textContent='Edit pengguna';f.scrollIntoView({behavior:'smooth',block:'center'});}
       if(reset){var id=reset.dataset.resetUser,pw=prompt('Masukkan password baru (minimal 6 karakter):');if(pw===null)return;if(pw.length<6)return toast('Password minimal 6 karakter.');if(confirm('Reset password pengguna ini?'))KPGApi.call('resetPasswordUser',{token:tokenAktif(),id_user:id,password:pw}).then(function(){toast('Password berhasil direset.');}).catch(function(err){toast('Reset gagal: '+err.message);});}
       if(disable){var id=disable.dataset.disableUser;if(confirm('Nonaktifkan pengguna ini? Akun tidak dapat login setelah perubahan.'))KPGApi.call('nonaktifkanUser',{token:tokenAktif(),id_user:id}).then(function(){toast('Pengguna dinonaktifkan.');muatDaftarUserOwner();resetFormUserOwner();}).catch(function(err){toast('Gagal menonaktifkan: '+err.message);});}
     };
