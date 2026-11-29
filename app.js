@@ -379,9 +379,12 @@
     u = u || {};
     var role = normalisasiRoleUser(u);
     var roleServer = String(u.peran != null ? u.peran : (u.role != null ? u.role : (u.ROLE || ''))).trim();
+    var multi = Array.isArray(u.id_cabang_multi) ? u.id_cabang_multi.map(String) : [];
+    var idCab = normalisasiIdCabang(u);
+    if (idCab && multi.indexOf(idCab) < 0) multi.unshift(idCab);
     return { id: u.id_user || u.id || '', id_user: u.id_user || u.id || '',
       nama: u.nama || u.name || '', username: u.username || '',
-      peran: role, peran_server: roleServer, id_cabang: normalisasiIdCabang(u), offline: false };
+      peran: role, peran_server: roleServer, id_cabang: idCab, id_cabang_multi: multi, offline: false };
   }
   function barangDariServer(x) {
     return { id: String(x.id_barang), nama: String(x.nama_barang || ''), kategori: String(x.kategori || 'Umum'),
@@ -473,9 +476,18 @@
       });
       D.id_cabang_aktif = cabangOffline;
     }
-    pengguna = k;
-    if (k.peran === 'owner') {
+    pengguna = normalisasiUser(k);
+    if (pengguna.peran === 'owner') {
       try { cabangTransaksiAktif = localStorage.getItem('kpg-cabang-transaksi-owner') || ''; } catch (e) { cabangTransaksiAktif = ''; }
+    } else if (pengguna.peran === 'admin') {
+      var savedAdminCab = '';
+      try { savedAdminCab = localStorage.getItem('kpg-cabang-transaksi-admin') || ''; } catch (e) {}
+      var listAdminCab = Array.isArray(pengguna.id_cabang_multi) && pengguna.id_cabang_multi.length
+        ? pengguna.id_cabang_multi
+        : (Array.isArray(D.cabang) ? D.cabang.map(function (c) { return String(c.id_cabang); }) : []);
+      cabangTransaksiAktif = (savedAdminCab && listAdminCab.indexOf(savedAdminCab) >= 0)
+        ? savedAdminCab
+        : (pengguna.id_cabang || D.id_cabang_aktif || listAdminCab[0] || '');
     }
     try {
       if (token) {
@@ -810,11 +822,14 @@
     if (!sel) return;
     daftarCabangTransaksi = Array.isArray(D.cabang) ? D.cabang.slice() : daftarCabangTransaksi;
     var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
-    sel.innerHTML = (adminMode ? '' : '<option value="">Semua cabang · pilih sebelum bayar</option>') +
-      daftarCabangTransaksi.map(function (c) {
-        return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>';
-      }).join('');
-    sel.value = cabangTransaksiAktif || '';
+if (adminMode && (!cabangTransaksiAktif || !daftarCabangTransaksi.some(function (c) { return String(c.id_cabang) === String(cabangTransaksiAktif); }))) {
+  cabangTransaksiAktif = daftarCabangTransaksi.length ? String(daftarCabangTransaksi[0].id_cabang) : '';
+}
+sel.innerHTML = (adminMode ? '' : '<option value="">Semua cabang · pilih sebelum bayar</option>') +
+  daftarCabangTransaksi.map(function (c) {
+    return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + '</option>';
+  }).join('');
+sel.value = cabangTransaksiAktif || '';
     sel.onchange = function () {
       var id = String(sel.value || '');
       if (!(pengguna && ['owner','admin'].includes(String(pengguna.peran||'').toLowerCase()))) return;
@@ -833,7 +848,10 @@
       cabangTransaksiAktif = id;
       tampilkanLoaderCabangKasir = true;
       if (id) {
-        try { localStorage.setItem('kpg-cabang-transaksi-owner', id); } catch (e) {}
+          try {
+            if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
+            else localStorage.setItem('kpg-cabang-transaksi-owner', id);
+          } catch (e) {}
         // Cache cabang terpilih langsung ditampilkan jika tersedia.
         if (dataKatalogServer.length && terapkanBarangCabangLokal(id, dataKatalogServer)) {
           tampilkanLoaderCabangKasir = false;
@@ -1212,8 +1230,8 @@
     var trx = { id: noTrx(w, D.nomor), waktu: w.toISOString(), kasir: pengguna.nama, id_user: pengguna.id_user || '',
       items: keranjang.map(function (i) { return Object.assign({}, i); }), subtotal: h.subtotal,
       diskon: h.diskon, total: h.total, metode: metode, bayar: bayar, kembali: bayar - h.total,
-      client_id: clientId, id_cabang: (pengguna.peran === 'owner' ? cabangTransaksiAktif : (pengguna.id_cabang || D.id_cabang_aktif || '')),
-      nama_cabang: (daftarCabangTransaksi.find(function (c) { return String(c.id_cabang) === String(pengguna.peran === 'owner' ? cabangTransaksiAktif : (pengguna.id_cabang || D.id_cabang_aktif || '')); }) || {}).nama_cabang || pengguna.nama_cabang || '',
+      client_id: clientId, id_cabang: ((pengguna.peran === 'owner' || pengguna.peran === 'admin') ? (cabangTransaksiAktif || pengguna.id_cabang || D.id_cabang_aktif || '') : (pengguna.id_cabang || D.id_cabang_aktif || '')),
+      nama_cabang: (daftarCabangTransaksi.find(function (c) { return String(c.id_cabang) === String((pengguna.peran === 'owner' || pengguna.peran === 'admin') ? (cabangTransaksiAktif || pengguna.id_cabang || D.id_cabang_aktif || '') : (pengguna.id_cabang || D.id_cabang_aktif || '')); }) || {}).nama_cabang || pengguna.nama_cabang || '',
       sync_status: 'MENUNGGU' };
     if (!D.stokPerCabang) D.stokPerCabang = {};
     if (trx.id_cabang && !D.stokPerCabang[trx.id_cabang]) D.stokPerCabang[trx.id_cabang] = {};
@@ -1310,8 +1328,7 @@
         renderKelola();
       };
     }
-    var adminMode = pengguna && String(pengguna.peran||'').toLowerCase() === 'admin';
-    var opts = (adminMode ? '' : '<option value="SEMUA">Semua cabang</option>') + cabang.map(function (x) {
+    var opts = '<option value="SEMUA">Semua cabang</option>' + cabang.map(function (x) {
       return '<option value="' + esc(x.id_cabang) + '">' + esc(x.nama_cabang || x.id_cabang) + ' (' + esc(x.id_cabang) + ')</option>';
     }).join('');
     sel.innerHTML = opts;
@@ -1500,7 +1517,7 @@
     var owner = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'owner');
     var admin = !!(pengguna && String(pengguna.peran||'').toLowerCase() === 'admin');
     // Owner dapat melihat semua cabang; Admin hanya cabang yang ditugaskan.
-    var selectedBranch = (owner || admin) ? String(filterKatalogOwner || (admin ? (D.id_cabang_aktif || pengguna.id_cabang || '') : 'SEMUA')) : 'SEMUA';
+    var selectedBranch = (owner || admin) ? String(filterKatalogOwner || 'SEMUA') : 'SEMUA';
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
