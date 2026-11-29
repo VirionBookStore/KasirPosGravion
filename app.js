@@ -918,7 +918,7 @@ sel.value = cabangTransaksiAktif || '';
   function muatBarangUntukCabang(idCabang, requestId) {
     requestId = requestId == null ? ++nomorPermintaanCabangKasir : requestId;
     var token = tokenAktif();
-    if (requestId === nomorPermintaanCabangKasir) sedangMuatCabangKasir = true;
+    var rid = requestId, cabang = String(idCabang || '');
     var cachePromise = dataKatalogServer.length
       ? Promise.resolve(dataKatalogServer)
       : (window.KPGStorage && KPGStorage.getMeta
@@ -926,62 +926,56 @@ sel.value = cabangTransaksiAktif || '';
             return Array.isArray(cached) ? cached : (cached && Array.isArray(cached.data) ? cached.data : []);
           }).catch(function () { return []; })
         : Promise.resolve([]));
-    // Pakai katalog semua cabang yang sudah ada di memori/IndexedDB terlebih dahulu.
-    // Dengan begitu pergantian cabang tidak perlu menunggu round-trip GAS untuk menggambar kasir.
+
+    // LOCAL-FIRST: tampilkan cache cabang segera; refresh server berjalan terpisah.
     return cachePromise.then(function (rows) {
-      if (requestId !== nomorPermintaanCabangKasir) return null;
-      if (rows.length) {
-        dataKatalogServer = rows;
-        // Jika handler pemilihan sudah menampilkan cache cabang ini, jangan render
-        // ulang daftar yang sama. Render ganda inilah yang membuat katalog berkedip.
-        if (String(D.id_cabang_aktif || '') !== String(idCabang)) {
-          terapkanBarangCabangLokal(idCabang, rows);
-        }
-      }
-      return KPGApi.call('listBarang', { token: token, id_cabang: idCabang });
-    }).then(function (r) {
-      if (requestId !== nomorPermintaanCabangKasir || r === null) return D.produk;
-      if (!Array.isArray(r.data)) throw new Error('Respons stok cabang tidak valid.');
-      var produkServer = r.data.map(barangDariServer);
-      var produkBerubah = produkServer.length !== D.produk.length;
-      if (!produkBerubah) {
-        for (var pi = 0; pi < produkServer.length; pi++) {
-          var ps = produkServer[pi], pl = D.produk[pi];
-          if (!pl || String(ps.id) !== String(pl.id) || Number(ps.stok || 0) !== Number(pl.stok || 0) ||
-              ps.nama !== pl.nama || ps.kategori !== pl.kategori ||
-              Number(ps.harga || 0) !== Number(pl.harga || 0) ||
-              JSON.stringify(ps.varian || []) !== JSON.stringify(pl.varian || [])) {
-            produkBerubah = true; break;
-          }
-        }
-      }
-      if (produkBerubah) {
-        D.produk = produkServer;
-        sumberProdukPOS = null;
-        D.kategori = Array.from(new Set(D.produk.map(function (p) { return p.kategori; })));
-      }
-      D.id_cabang_aktif = String(idCabang);
-      cabangTransaksiAktif = String(idCabang);
-      try { localStorage.setItem('kpg-cabang-transaksi-owner', cabangTransaksiAktif); } catch (e) {}
-      var pilihCabang = $('#pilihCabangTransaksi');
-      if (pilihCabang) pilihCabang.value = idCabang;
-      if (!D.stokPerCabang) D.stokPerCabang = {};
-      D.stokPerCabang[String(idCabang)] = {};
-      D.produk.forEach(function (p) {
-        D.stokPerCabang[String(idCabang)][String(p.id)] = Number(p.stok) || 0;
-      });
-      produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
-      tampilkanLoaderCabangKasir = false;
-      sedangMuatCabangKasir = false;
-      // Jangan bangun ulang seluruh kartu bila stok dan katalog sama dengan cache.
-      if (produkBerubah) renderPOS();
-      return simpan().then(function () { return D.produk; });
-    }).catch(function (err) {
-      if (requestId === nomorPermintaanCabangKasir) {
+      if (rid !== nomorPermintaanCabangKasir) return D.produk;
+      var cacheReady = Array.isArray(rows) && rows.length && terapkanBarangCabangLokal(cabang, rows);
+      if (cacheReady) {
         tampilkanLoaderCabangKasir = false;
         sedangMuatCabangKasir = false;
-        renderPOS();
+        // Jangan menahan perpindahan cabang karena latensi GAS.
+        KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
+          if (rid !== nomorPermintaanCabangKasir || !Array.isArray(r.data)) return;
+          var produkServer = r.data.map(barangDariServer);
+          var berubah = produkServer.length !== D.produk.length;
+          if (!berubah) for (var i=0;i<produkServer.length;i++) {
+            var a=produkServer[i], b=D.produk[i];
+            if (!b || String(a.id)!==String(b.id) || Number(a.stok||0)!==Number(b.stok||0) ||
+                a.nama!==b.nama || a.kategori!==b.kategori || Number(a.harga||0)!==Number(b.harga||0) ||
+                JSON.stringify(a.varian||[])!==JSON.stringify(b.varian||[])) { berubah=true; break; }
+          }
+          if (rid !== nomorPermintaanCabangKasir) return;
+          if (berubah) {
+            D.produk=produkServer; sumberProdukPOS=null;
+            D.kategori=Array.from(new Set(D.produk.map(function(p){return p.kategori;})));
+            D.id_cabang_aktif=cabang; cabangTransaksiAktif=cabang;
+            if (!D.stokPerCabang) D.stokPerCabang={};
+            D.stokPerCabang[cabang]={};
+            D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
+            produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
+            renderPOS(); simpan().catch(function(e){console.warn('Snapshot cabang belum tersimpan:',e);});
+          }
+        }).catch(function(e){ console.warn('Background refresh cabang gagal:',e); });
+        return D.produk;
       }
+      // Cache belum tersedia: fallback ke pemuatan server normal.
+      tampilkanLoaderCabangKasir = true; sedangMuatCabangKasir = true;
+      return KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
+        if (rid !== nomorPermintaanCabangKasir) return D.produk;
+        if (!Array.isArray(r.data)) throw new Error('Respons stok cabang tidak valid.');
+        D.produk=r.data.map(barangDariServer); sumberProdukPOS=null;
+        D.kategori=Array.from(new Set(D.produk.map(function(p){return p.kategori;})));
+        D.id_cabang_aktif=cabang; cabangTransaksiAktif=cabang;
+        if (!D.stokPerCabang) D.stokPerCabang={};
+        D.stokPerCabang[cabang]={};
+        D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
+        produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
+        tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false;
+        renderPOS(); return simpan().then(function(){return D.produk;});
+      });
+    }).catch(function(err){
+      if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;renderPOS();}
       throw err;
     });
   }
