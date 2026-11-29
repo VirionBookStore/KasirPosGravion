@@ -1084,10 +1084,11 @@
         ) +
       '</div>' +
       '<div class="dlg-aksi">' +
-        '<button type="button" class="tombol" value="batal">Batal</button>' +
+        '<button type="button" class="tombol" id="btnBatalReturTukar">Batal</button>' +
         '<button type="button" class="tombol utama" id="btnTambahItemRetur">Masukkan Retur (-1)</button>' +
       '</div>',
       function (f) {
+        $('#btnBatalReturTukar', f).onclick = tutupDialog;
         var inpCari = $('#rtCariBarang', f);
         var selBrg = $('#rtPilihBarang', f);
         inpCari.oninput = function () {
@@ -1911,10 +1912,11 @@
         '<span>Total Baru:</span><span id="editTrxTotalBaru">Rp0</span>' +
       '</div>' +
       '<div class="dlg-aksi">' +
-        '<button type="button" class="tombol" value="batal">Batal</button>' +
+        '<button type="button" class="tombol" id="btnBatalEditTrx">Batal</button>' +
         '<button type="button" class="tombol utama" id="btnSimpanEditTrx">Simpan Perubahan</button>' +
       '</div>',
       function (f) {
+        $('#btnBatalEditTrx', f).onclick = tutupDialog;
         function gambarDaftarEdit() {
           var box = $('#editTrxDaftar', f);
           var sub = 0;
@@ -2260,9 +2262,11 @@
       var it = keranjang[idx];
       if (!it) return;
       if (b.dataset.hapusRetur) {
+        var pidHapus = it.pid;
         keranjang.splice(idx, 1);
         if (!keranjang.some(function (x) { return x.is_retur || x.qty < 0; })) otorisasiReturAktif = null;
         renderKeranjang();
+        updateKartuProduk(pidHapus);
         return;
       }
       var d = +b.dataset.d;
