@@ -630,6 +630,7 @@
     }
     if (hal === 'riwayat' && !isOwner()) { toast('Riwayat hanya dapat diakses OWNER.'); return; }
     if (hal === 'laporan' && !isAdmin()) { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
+    if (hal === 'produk') { var readOnlyKasir=!!(pengguna&&pengguna.peran==='kasir'); ['btnTambahProduk','btnKategori'].forEach(function(id){var el=$('#'+id);if(el)el.hidden=readOnlyKasir;}); }
     if (hal === 'atur' && !pengguna) { toast('Silakan login terlebih dahulu.'); return; }
     $$('.hal').forEach(function (s) { s.classList.toggle('aktif', s.id === 'hal-' + hal); });
     try { $('main').scrollTop = 0; } catch (e) {}
