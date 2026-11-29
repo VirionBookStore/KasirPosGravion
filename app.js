@@ -499,8 +499,15 @@
     $('#layarMasuk').hidden = true; $('#aplikasi').hidden = false;
     $('#namaKasir').textContent = k.nama + (k.peran === 'owner' ? ' · owner' : (k.peran === 'admin' ? ' · admin' : ''));
     $('#namaTokoNav').textContent = D.toko.nama;
-    document.querySelectorAll('[data-hal="produk"]').forEach(function (b) { b.hidden = k.peran !== 'owner'; });
-    document.querySelectorAll('[data-hal="atur"]').forEach(function (b) { b.hidden = !(k.peran === 'owner' || k.peran === 'admin'); });
+    document.querySelectorAll('[data-hal]').forEach(function (b) {
+      var hal = b.dataset.hal;
+      b.hidden = (hal === 'riwayat' && k.peran !== 'owner') ||
+        (hal === 'laporan' && k.peran === 'kasir') ||
+        (hal === 'produk' && k.peran === 'owner' ? false : (hal === 'produk' && false)) ||
+        (hal === 'atur' && false);
+    });
+    // Produk dan Atur tersedia untuk semua role; isi Atur akan dibatasi saat render.
+    document.querySelectorAll('[data-hal="produk"],[data-hal="atur"]').forEach(function(b){b.hidden=false;});
     var tg = $('#tglHariIni'); if (tg) tg.textContent = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     var av = $('#avatarKasir'); if (av) av.textContent = inisial(k.nama);
     var avM = $('#avPenggunaMobile'); if (avM) avM.textContent = inisial(k.nama);
@@ -625,8 +632,8 @@
 
   // ---------- Navigasi ----------
     function buka(hal) {
-    if (hal === 'produk' && !isOwner()) { toast('Menu Produk hanya dapat diakses OWNER.'); return; }
-    if (hal === 'atur' && !isAdmin()) { toast('Menu Pengaturan hanya dapat diakses ADMIN/OWNER.'); return; }
+    if (hal === 'riwayat' && !isOwner()) { toast('Riwayat hanya dapat diakses OWNER.'); return; }
+    if (hal === 'laporan' && !isAdmin()) { toast('Laporan hanya dapat diakses ADMIN/OWNER.'); return; }
     $$('.hal').forEach(function (s) { s.classList.toggle('aktif', s.id === 'hal-' + hal); });
     try { $('main').scrollTop = 0; } catch (e) {}
     $$('.nav').forEach(function (b) { b.classList.toggle('aktif', b.dataset.hal === hal); });
