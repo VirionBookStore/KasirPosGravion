@@ -1719,15 +1719,13 @@
   }
 
   // ---------- Pengaturan ----------
-  function renderAtur() {
-    var f = $('#formToko');
-    ['nama', 'alamat', 'telp', 'footer', 'rekening'].forEach(function (k) { f.elements[k].value = D.toko[k] || ''; });
-    $('#daftarKasirAtur').innerHTML = D.kasir.map(function (k) {
-      return '<li><span><b>' + esc(k.nama) + '</b> <span class="lencana">' + k.peran + '</span></span>' + (k.id === pengguna.id ? '<span class="redup kecil">sedang masuk</span>' : '<button class="tautan" data-hk="' + k.id + '">Hapus</button>') + '</li>';
-    }).join('');
-    var panelAudit = $('#panelAuditOwner');
-    if (panelAudit) panelAudit.hidden = !isOwner();
-  }
+  var userOwnerCache=[];
+  function resetFormUserOwner(){var f=$('#formUserOwner');if(!f)return;f.reset();f.elements.id_user.value='';$('#judulFormUserOwner').textContent='Tambah pengguna';f.elements.status.value='AKTIF';f.elements.peran.value='KASIR';}
+  function muatDaftarUserOwner(){var box=$('#statusUserOwner'),list=$('#daftarUserOwner'),token=tokenAktif();if(!box||!list||!token||!isOwner())return;box.textContent='Memuat daftar pengguna dari GAS...';
+    KPGApi.call('listUser',{token:token}).then(function(res){userOwnerCache=Array.isArray(res.users)?res.users:[];return KPGApi.call('listCabang',{token:token});}).then(function(res){var cabang=Array.isArray(res.cabang)?res.cabang:(Array.isArray(res.rows)?res.rows:[]),sel=$('#pilihCabangUserOwner');sel.innerHTML=cabang.filter(function(c){return String(c.status||'').toUpperCase()==='AKTIF';}).map(function(c){return '<option value="'+esc(c.id_cabang)+'">'+esc(c.nama_cabang||c.id_cabang)+'</option>';}).join('');
+      list.innerHTML='<div class="tabel-bungkus"><table><thead><tr><th>Nama</th><th>Username</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+userOwnerCache.map(function(u){return '<tr><td>'+esc(u.nama)+'</td><td>'+esc(u.username)+'</td><td>'+esc(u.peran)+'</td><td>'+esc(u.id_cabang)+'</td><td>'+esc(u.status)+'</td><td><button type="button" class="tombol" data-edit-user="'+esc(u.id_user)+'">Edit</button> <button type="button" class="tombol" data-reset-user="'+esc(u.id_user)+'">Reset password</button> <button type="button" class="tombol bahaya" data-disable-user="'+esc(u.id_user)+'">Nonaktifkan</button></td></tr>';}).join('')+'</tbody></table></div>';box.textContent='Daftar pengguna berhasil dimuat ('+userOwnerCache.length+').';
+    }).catch(function(err){box.textContent='Gagal memuat pengguna/cabang: '+err.message;list.innerHTML='';});}
+  function renderAtur(){var f=$('#formToko');['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!isOwner();var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!isOwner();if(isOwner())muatDaftarUserOwner();}
 
   function eksporProdukCSV() {
     var rows = [['nama', 'kategori', 'stok', 'varian']].concat(D.produk.map(function (p) { return [p.nama, p.kategori, p.stok, p.varian.map(function (v) { return v.nama + ':' + v.harga; }).join('|')]; }));
@@ -1949,6 +1947,15 @@
 
     $('#segLaporan').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; modeLap = b.dataset.mode; $$('#segLaporan button').forEach(function (x) { x.classList.toggle('aktif', x === b); }); renderLaporan(); };
     $('#tglLaporan').onchange = renderLaporan;
+
+    var formUserOwner=$('#formUserOwner');
+    if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:f.elements.id_cabang.value,status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
+    $('#btnBatalUserOwner').onclick=resetFormUserOwner;$('#btnRefreshUserOwner').onclick=muatDaftarUserOwner;
+    $('#daftarUserOwner').onclick=function(e){var edit=e.target.closest('[data-edit-user]'),reset=e.target.closest('[data-reset-user]'),disable=e.target.closest('[data-disable-user]');
+      if(edit){var u=userOwnerCache.find(function(x){return x.id_user===edit.dataset.editUser;});if(!u)return;var f=$('#formUserOwner');f.elements.id_user.value=u.id_user;f.elements.nama.value=u.nama;f.elements.username.value=u.username;f.elements.peran.value=u.peran;f.elements.id_cabang.value=u.id_cabang;f.elements.status.value=u.status;f.elements.password.value='';$('#judulFormUserOwner').textContent='Edit pengguna';f.scrollIntoView({behavior:'smooth',block:'center'});}
+      if(reset){var id=reset.dataset.resetUser,pw=prompt('Masukkan password baru (minimal 6 karakter):');if(pw===null)return;if(pw.length<6)return toast('Password minimal 6 karakter.');if(confirm('Reset password pengguna ini?'))KPGApi.call('resetPasswordUser',{token:tokenAktif(),id_user:id,password:pw}).then(function(){toast('Password berhasil direset.');}).catch(function(err){toast('Reset gagal: '+err.message);});}
+      if(disable){var id=disable.dataset.disableUser;if(confirm('Nonaktifkan pengguna ini? Akun tidak dapat login setelah perubahan.'))KPGApi.call('nonaktifkanUser',{token:tokenAktif(),id_user:id}).then(function(){toast('Pengguna dinonaktifkan.');muatDaftarUserOwner();resetFormUserOwner();}).catch(function(err){toast('Gagal menonaktifkan: '+err.message;});}
+    };
 
     $('#formToko').onsubmit = function (e) {
       e.preventDefault(); var f = e.target;
