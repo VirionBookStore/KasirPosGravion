@@ -503,6 +503,9 @@
     document.querySelectorAll('[data-hal="atur"]').forEach(function (b) { b.hidden = !(k.peran === 'owner' || k.peran === 'admin'); });
     var tg = $('#tglHariIni'); if (tg) tg.textContent = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     var av = $('#avatarKasir'); if (av) av.textContent = inisial(k.nama);
+    var avM = $('#avPenggunaMobile'); if (avM) avM.textContent = inisial(k.nama);
+    var nmM = $('#nmPenggunaMobile'); if (nmM) nmM.textContent = k.nama;
+    var prM = $('#prPenggunaMobile'); if (prM) prM.textContent = String(k.peran || 'kasir').toUpperCase() + (k.id_cabang ? ' · Cabang ' + k.id_cabang : ' · Semua Cabang');
     var pilihCabangPos = $('#pilihCabangTransaksi');
     if (pilihCabangPos) pilihCabangPos.hidden = k.peran !== 'owner';
     if (k.peran === 'owner') siapkanPilihCabangTransaksi();
@@ -1658,11 +1661,92 @@
   }
 
   // ---------- Riwayat ----------
+  // ---------- Riwayat ----------
+  var sedangTarikTrxServer = false;
+  var kunciTarikTrxTerakhir = '';
+  function tarikTransaksiServer(tglDari, tglSampai, paksa) {
+    var token = tokenAktif();
+    if (!token || !navigator.onLine || sedangTarikTrxServer) return Promise.resolve(false);
+    var idCab = (pengguna && pengguna.peran === 'owner') ? '' : ((pengguna && pengguna.id_cabang) || D.id_cabang_aktif || '');
+    var kunci = [idCab, tglDari || '', tglSampai || ''].join('|');
+    if (!paksa && kunciTarikTrxTerakhir === kunci) return Promise.resolve(false);
+    sedangTarikTrxServer = true;
+    return KPGApi.call('listTransaksi', {
+      token: token,
+      id_cabang: idCab,
+      tanggal_dari: tglDari || '',
+      tanggal_sampai: tglSampai || '',
+      limit: 300
+    }).then(function (res) {
+      var rows = Array.isArray(res && res.data) ? res.data : [];
+      var mapLokal = {};
+      D.transaksi.forEach(function (t) {
+        if (t.client_id) mapLokal['c:' + t.client_id] = t;
+        if (t.id) mapLokal['i:' + t.id] = t;
+      });
+      var berubah = false;
+      rows.forEach(function (srv) {
+        var cid = String(srv.client_id || '').trim();
+        var idTrx = String(srv.id || srv.no_nota || '').trim();
+        var itemLama = (cid && mapLokal['c:' + cid]) || (idTrx && mapLokal['i:' + idTrx]);
+        var mapped = {
+          id: idTrx || cid,
+          client_id: cid,
+          waktu: srv.waktu || new Date().toISOString(),
+          kasir: String(srv.kasir || 'Server'),
+          id_user: String(srv.id_user || ''),
+          id_cabang: String(srv.id_cabang || ''),
+          nama_cabang: String(srv.nama_cabang || srv.id_cabang || ''),
+          subtotal: Number(srv.subtotal) || Number(srv.total) || 0,
+          diskon: Number(srv.diskon) || 0,
+          total: Number(srv.total) || 0,
+          metode: String(srv.metode || 'tunai').toLowerCase(),
+          bayar: Number(srv.bayar) || Number(srv.total) || 0,
+          kembali: Number(srv.kembali) || 0,
+          status: String(srv.status || 'SELESAI').toUpperCase(),
+          sync_status: 'TERSINKRON',
+          items: Array.isArray(srv.items) ? srv.items.map(function (it) {
+            return {
+              pid: String(it.pid || it.id_barang || ''),
+              nama: String(it.nama || it.nama_barang || 'Barang'),
+              varian: String(it.varian || 'Reguler'),
+              qty: Number(it.qty) || 1,
+              harga: Number(it.harga) || 0
+            };
+          }) : []
+        };
+        if (itemLama) {
+          if (itemLama.status !== mapped.status || itemLama.sync_status !== 'TERSINKRON' || (!itemLama.items.length && mapped.items.length)) {
+            Object.assign(itemLama, mapped);
+            berubah = true;
+          }
+        } else {
+          D.transaksi.push(mapped);
+          berubah = true;
+        }
+      });
+      kunciTarikTrxTerakhir = kunci;
+      if (berubah) {
+        D.transaksi.sort(function (a, b) { return new Date(a.waktu) - new Date(b.waktu); });
+        return simpan().then(function () { return true; });
+      }
+      return false;
+    }).catch(function (err) {
+      console.warn('Gagal memuat riwayat transaksi dari server:', err && err.message ? err.message : err);
+      return false;
+    }).finally(function () {
+      sedangTarikTrxServer = false;
+    });
+  }
   function trxFilter() {
     var t = $('#filterTanggal').value;
     return D.transaksi.filter(function (x) { return !t || tglKey(new Date(x.waktu)) === t; }).slice().reverse();
   }
   function renderRiwayat() {
+    var tglFilter = $('#filterTanggal').value || '';
+    tarikTransaksiServer(tglFilter, tglFilter, false).then(function (adaBaru) {
+      if (adaBaru && $('#hal-riwayat').classList.contains('aktif')) renderRiwayat();
+    });
     var list = trxFilter();
     $('#daftarTrx').innerHTML = list.length ? list.slice(0, 200).map(function (x) {
       var batal = x.status === 'DIBATALKAN';
@@ -1695,6 +1779,11 @@
   function renderLaporan() {
     var inp = $('#tglLaporan'); if (!inp.value) inp.value = tglKey(new Date());
     var t = new Date(inp.value + 'T00:00:00');
+    var dari = modeLap === 'hari' ? inp.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-01');
+    var sampai = modeLap === 'hari' ? inp.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-' + dua(new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+    tarikTransaksiServer(dari, sampai, false).then(function (adaBaru) {
+      if (adaBaru && $('#hal-laporan').classList.contains('aktif')) renderLaporan();
+    });
     var list = D.transaksi.filter(function (x) { if (x.status === 'DIBATALKAN') return false; var d = new Date(x.waktu); return modeLap === 'hari' ? tglKey(d) === inp.value : d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth(); });
     var r = ringkasan(list);
     $('#kartuAngka').innerHTML = '<div class="angka sorot"><small>Omzet</small><b>' + rp(r.omzet) + '</b></div><div class="angka"><small>Transaksi</small><b>' + r.trx + '</b></div><div class="angka"><small>Item terjual</small><b>' + r.item + '</b></div><div class="angka"><small>Rata-rata/struk</small><b>' + rp(r.rata) + '</b></div>';
@@ -1897,6 +1986,14 @@
       pengguna = null; keranjang = [];
       try { localStorage.removeItem('kasir-sesi'); localStorage.removeItem('kpg-token'); localStorage.removeItem('kpg-user'); } catch (er) {}
       tampilMasuk();
+    };
+    var konfirmasiKeluarMobile = function () {
+      if (confirm('Keluar dari akun saat ini?')) $('#btnKeluar').click();
+    };
+    if ($('#btnKeluarMobile')) $('#btnKeluarMobile').onclick = konfirmasiKeluarMobile;
+    if ($('#btnKeluarAtur')) $('#btnKeluarAtur').onclick = konfirmasiKeluarMobile;
+    if ($('#btnSinkronMobile')) $('#btnSinkronMobile').onclick = function () {
+      if ($('#btnSyncManual')) $('#btnSyncManual').click();
     };
     $('#formLoginOnline').onsubmit = loginOnline;
     if (window.addEventListener) window.addEventListener('online', syncPending);
@@ -2143,6 +2240,7 @@
           terapkanSyncPull(data, pengguna);
           produkKasirCache = null;
           katalogLastFetchAt = 0;
+          kunciTarikTrxTerakhir = '';
           return simpan();
         })
         .then(function () {
