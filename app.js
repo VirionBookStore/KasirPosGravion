@@ -671,6 +671,9 @@
 
   // ---------- POS ----------
   var keranjang = [], katAktif = 'Semua';
+  var KPG_CART_KEY = 'kpg-cart-draft-v1';
+  try { var draftCart = JSON.parse(localStorage.getItem(KPG_CART_KEY) || '[]'); if (Array.isArray(draftCart)) keranjang = draftCart; } catch (e) { keranjang = []; }
+  function simpanDraftKeranjang() { try { if (keranjang.length) localStorage.setItem(KPG_CART_KEY, JSON.stringify(keranjang)); else localStorage.removeItem(KPG_CART_KEY); } catch (e) {} }
   var produkKasirCache = null;
   var jumlahProdukTampil = 80;
   var sumberProdukPOS = null, indeksProdukPOS = [], jumlahKategoriPOS = {};
@@ -781,6 +784,7 @@
   }
 
   function renderKeranjang() {
+    simpanDraftKeranjang();
     var h = hitung(), jml = keranjang.reduce(function (s, i) { return s + Math.abs(i.qty); }, 0);
     $('#kerDaftar').innerHTML = keranjang.length ? keranjang.map(function (i, n) {
       var p = D.produk.find(function (x) { return x.id === i.pid; }) || { nama: i.nama, kategori: '', varian: [] };
@@ -1103,10 +1107,7 @@ sel.value = cabangTransaksiAktif || '';
   function bukaDialogReturTukar() {
     if (!D.produk || !D.produk.length) return toast('Daftar produk belum tersedia.');
     var sudahOwner = isOwner();
-    var opsiBarang = D.produk.map(function (p) {
-      var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
-      return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>';
-    }).join('');
+    var opsiBarang = '<option value="">-- Pilih barang retur --</option>' + D.produk.map(function (p) { var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0; return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>'; }).join('');
 
     dialog(
       '<h3>Retur / Tukar Barang Tanpa Struk</h3>' +
@@ -1279,7 +1280,7 @@ sel.value = cabangTransaksiAktif || '';
         .then(function () { syncPending(); })
         .catch(function (err) { console.error('Gagal menyimpan antrean transaksi:', err); toast('Peringatan: antrean sinkronisasi belum tersimpan. Segera backup data.'); });
     }
-    keranjang = []; $('#inDiskon').value = 0; $('#panelKeranjang').classList.remove('buka');
+    keranjang = []; $('#inDiskon').value = 0; $('#panelKeranjang').classList.remove('buka'); simpanDraftKeranjang();
     dialog('<div class="sukses"><svg class="centang" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><h3>Transaksi tersimpan di perangkat</h3><div class="total-besar"><small>' + { tunai: 'Tunai', qris: 'QRIS', transfer: 'Transfer' }[metode] + '</small>' + rp(trx.total) + '</div></div>' +
       (metode === 'tunai' ? '<div class="kembali"><span>Kembalian</span><span>' + rp(trx.kembali) + '</span></div>' : '') +
       '<p class="redup kecil" style="text-align:center;margin:0">' + trx.id + '</p>' +
