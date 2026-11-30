@@ -2349,7 +2349,14 @@ sel.value = cabangTransaksiAktif || '';
     };
     $('#inDiskon').oninput = renderKeranjang; $('#tipeDiskon').onchange = renderKeranjang;
     if ($('#btnReturTukar')) $('#btnReturTukar').onclick = bukaDialogReturTukar;
-    $('#btnKosongkan').onclick = function () { var ids = keranjang.map(function (i) { return i.pid; }); keranjang = []; otorisasiReturAktif = null; renderKeranjang(); ids.forEach(updateKartuProduk); };
+    $('#btnKosongkan').onclick = function () {
+      if (!keranjang.length) return toast('Keranjang sudah kosong.');
+      var jumlahItem = keranjang.reduce(function (n, i) { return n + (Number(i.qty) || 0); }, 0);
+      dialog('<h3>Konfirmasi kosongkan keranjang?</h3><p>Anda akan menghapus <b>' + keranjang.length + ' jenis barang</b> (' + jumlahItem + ' item) dari keranjang.</p><p class="redup">Barang yang sudah dimasukkan harus dipilih atau scan ulang jika keranjang dikosongkan.</p><div class="dlg-aksi"><button type="button" class="tombol" id="btnBatalKosongkan">Batal</button><button type="button" class="tombol bahaya" id="btnKonfirmasiKosongkan">Ya, kosongkan</button></div>', function (f) {
+        $('#btnBatalKosongkan',f).onclick=function(){tutupDialog();};
+        $('#btnKonfirmasiKosongkan',f).onclick=function(){var ids=keranjang.map(function(i){return i.pid;});keranjang=[];otorisasiReturAktif=null;renderKeranjang();ids.forEach(updateKartuProduk);tutupDialog();toast('Keranjang berhasil dikosongkan.');};
+      });
+    };
     $('#btnBayar').onclick = function () {
       if (pengguna && pengguna.peran === 'owner' && !cabangTransaksiAktif) {
         var pilih = $('#pilihCabangTransaksi');
