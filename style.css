@@ -336,7 +336,7 @@ dialog:has(.bayar){width:min(820px,calc(100% - 24px))}
 .qris img{width:200px;height:200px}
 .qris p{color:#4b5563}
 
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--teks);color:var(--kartu);padding:12px 20px;border-radius:999px;font-weight:700;transition:transform .35s var(--pegas);z-index:50;max-width:90%;box-shadow:var(--bayang-tinggi)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--teks);color:var(--kartu);padding:12px 20px;border-radius:999px;font-weight:700;transition:transform .35s var(--pegas);z-index:9999;max-width:min(90%,520px);text-align:center;white-space:normal;box-shadow:var(--bayang-tinggi)}
 .toast.tampil{transform:translate(-50%,0)}
 
 .bawah{display:none}
@@ -383,6 +383,7 @@ dialog:has(.bayar){width:min(820px,calc(100% - 24px))}
   .trx{grid-template-columns:1fr}
   .trx .tot{text-align:left}
   .bayar{grid-template-columns:1fr;gap:14px}
+  .bayar-aksi{display:flex;flex-direction:column;align-items:stretch;gap:10px}.bayar-aksi .tombol.besar{width:100%;max-width:none;white-space:normal;line-height:1.3;padding:12px 10px;min-height:52px}.dlg-aksi{flex-wrap:wrap}.dlg-aksi .tombol{white-space:normal;line-height:1.25;min-height:48px}
   .total-besar{font-size:30px;padding:14px 16px}
   .numpad button{min-height:48px}
   .layar-uang input{font-size:28px}
