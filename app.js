@@ -1114,7 +1114,7 @@ sel.value = cabangTransaksiAktif || '';
       '<p class="redup kecil">Barang yang diretur dicatat <b>qty -1</b> (stok cabang bertambah +1). Pelanggan wajib mengganti dengan barang baru senilai <b>minimal sama atau lebih besar</b> dari harga barang retur.</p>' +
       '<div class="form">' +
         '<label>Cari &amp; pilih barang yang diretur' +
-          '<input id="rtCariBarang" type="search" placeholder="Ketik nama atau barcode barang..." autocomplete="off"><button type="button" class="tombol" id="btnScanRetur" style="margin-top:6px">Scan barcode</button>' +
+          '<input id="rtCariBarang" type="search" placeholder="Ketik nama atau barcode barang..." autocomplete="off"><button type="button" class="tombol" id="btnScanRetur" style="margin-top:6px">Scan barcode</button><div id="rtScanPanel" hidden><div class="katalog-scan-frame"><video id="videoScanRetur" autoplay muted playsinline></video><span class="katalog-scan-line"></span></div><button type="button" class="tombol" id="btnTutupScanRetur">Tutup kamera</button></div>' +
           '<select id="rtPilihBarang" style="margin-top:6px">' + opsiBarang + '</select>' +
         '</label>' +
         '<label>Jumlah retur (qty minus)<input id="rtQty" type="number" min="1" max="50" value="1"></label>' +
@@ -1134,15 +1134,13 @@ sel.value = cabangTransaksiAktif || '';
         var selBrg = $('#rtPilihBarang', f);
         $('#btnScanRetur', f).onclick = function () {
           if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !('BarcodeDetector' in window)) return toast('Pemindai kamera tidak didukung. Gunakan scanner barcode fisik atau ketik kode.');
-          dialog('<h3>Scan barang retur</h3><div class="katalog-scan-frame"><video id="videoScanKasir" autoplay muted playsinline></video><span class="katalog-scan-line"></span></div><button type="button" class="tombol" id="btnTutupScanKasir">Tutup kamera</button>', function (sf) {
-            var video=$('#videoScanKasir',sf),detector; try{detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});}catch(err){toast('Format barcode tidak didukung');tutupDialog();return;}
-            $('#btnTutupScanKasir',sf).onclick=function(){stopKasirScanner();tutupDialog();};
-            kasirScanActive=true;
-            navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(function(stream){if(!kasirScanActive){stream.getTracks().forEach(function(t){t.stop();});return;}kasirScanStream=stream;video.srcObject=stream;return video.play();}).then(function(){
-              function deteksiRetur(){if(!kasirScanActive||!video||!video.srcObject)return;detector.detect(video).then(function(hasil){if(hasil&&hasil.length&&kasirScanActive){var kode=String(hasil[0].rawValue||'').trim();if(kode){stopKasirScanner();tutupDialog();inpCari.value=kode;inpCari.dispatchEvent(new Event('input'));var match=D.produk.find(function(p){return String(p.barcode||'').trim()===kode||String(p.kode_barang||'').trim()===kode;});if(match)selBrg.value=String(match.id);toast(match?'Barang retur dipilih: '+match.nama:'Barcode terbaca, pilih hasil barang.');return;}}if(kasirScanActive)setTimeout(deteksiRetur,180);}).catch(function(){if(kasirScanActive)setTimeout(deteksiRetur,300);});}deteksiRetur();
-            }).catch(function(err){stopKasirScanner();toast(err&&err.name==='NotAllowedError'?'Izin kamera ditolak.':'Kamera gagal dibuka.');});
-            $('#dlg').addEventListener('close',stopKasirScanner,{once:true});
-          });
+          var panel=$('#rtScanPanel',f), video=$('#videoScanRetur',f),detector;
+          try{detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});}catch(err){return toast('Format barcode tidak didukung');}
+          panel.hidden=false; kasirScanActive=true;
+          $('#btnTutupScanRetur',f).onclick=function(){stopKasirScanner();panel.hidden=true;};
+          navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(function(stream){if(!kasirScanActive){stream.getTracks().forEach(function(t){t.stop();});return;}kasirScanStream=stream;video.srcObject=stream;return video.play();}).then(function(){
+            function deteksiRetur(){if(!kasirScanActive||!video||!video.srcObject)return;detector.detect(video).then(function(hasil){if(hasil&&hasil.length&&kasirScanActive){var kode=String(hasil[0].rawValue||'').trim();if(kode){stopKasirScanner();panel.hidden=true;inpCari.value=kode;inpCari.dispatchEvent(new Event('input'));var match=D.produk.find(function(p){return String(p.barcode||'').trim()===kode||String(p.kode_barang||'').trim()===kode;});if(match)selBrg.value=String(match.id);toast(match?'Barang retur dipilih: '+match.nama:'Barcode terbaca, pilih hasil barang.');return;}}if(kasirScanActive)setTimeout(deteksiRetur,180);}).catch(function(){if(kasirScanActive)setTimeout(deteksiRetur,300);});}deteksiRetur();
+          }).catch(function(err){stopKasirScanner();panel.hidden=true;toast(err&&err.name==='NotAllowedError'?'Izin kamera ditolak.':'Kamera gagal dibuka.');});
         };
         inpCari.oninput = function () {
           var q = inpCari.value.trim().toLowerCase();
