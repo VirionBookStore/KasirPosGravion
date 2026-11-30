@@ -346,7 +346,7 @@ dialog:has(.bayar){width:min(820px,calc(100% - 24px))}
 @media (max-width:1100px){.pos{grid-template-columns:minmax(0,1fr) 340px}}
 @media (max-width:960px){
   .pos{grid-template-columns:minmax(0,1fr)}
-  .keranjang{position:fixed;inset:auto 0 0 0;height:84vh;border-radius:28px 28px 0 0;border:0;box-shadow:0 -10px 50px rgba(0,0,0,.25);transform:translateY(105%);transition:transform .38s var(--halus),background-color .35s;z-index:30}
+  .keranjang{position:fixed;inset:auto 0 calc(78px + env(safe-area-inset-bottom)) 0;height:min(78vh,calc(100dvh - 110px));border-radius:28px 28px 0 0;border:0;box-shadow:0 -10px 50px rgba(0,0,0,.25);transform:translateY(105%);transition:transform .38s var(--halus),background-color .35s;z-index:30;overflow-y:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   .keranjang::before{content:"";display:block;width:44px;height:5px;border-radius:9px;background:var(--garis-kuat);margin:10px auto 0}
   .keranjang.buka{transform:none}
   .fab-keranjang{display:flex;align-items:center;gap:12px;position:fixed;left:16px;right:16px;bottom:16px;min-height:60px;padding:10px 12px 10px 18px;border-radius:var(--radius);border:0;background:var(--utama);color:var(--isi-utama);font-weight:700;font-size:15px;box-shadow:0 14px 30px -10px var(--utama);z-index:20;transition:transform .2s var(--pegas)}
@@ -774,3 +774,6 @@ html.mode-pilih [data-pilih-hover]{outline:2px solid #f43f5e!important;outline-o
 .kasir-muat-ringkas{grid-column:1/-1;min-height:72px;display:grid;place-items:center}
 .kasir-muat-ringkas:after{content:"";width:17px;height:17px;border:2px solid var(--garis-kuat);border-top-color:var(--utama);border-radius:50%;animation:kasirPutarRingkas .7s linear infinite}
 @keyframes kasirPutarRingkas{to{transform:rotate(360deg)}}
+
+/* toast peringatan di dalam dialog modal */
+.toast-dialog{display:none;position:sticky;bottom:8px;z-index:20;background:#7b1e1e;color:#fff;padding:14px 16px;margin:10px 0;border-radius:12px;font-weight:700;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}.toast-dialog.tampil{display:block}
