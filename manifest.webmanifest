@@ -1,7 +1,7 @@
 {
-  "name": "Kasir UMKM",
-  "short_name": "Kasir",
-  "description": "Aplikasi kasir offline untuk UMKM",
+  "name": "Kasir Gravion",
+  "short_name": "Kasir Gravion",
+  "description": "Aplikasi Kasir Gravion",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
