@@ -1484,26 +1484,36 @@ sel.value = cabangTransaksiAktif || '';
       catch (e) { toast('Format barcode tidak didukung browser.'); tutupDialog(); return; }
       $('#btnTutupScanKasir', f).onclick = function () { stopKasirScanner(); tutupDialog(); };
       kasirScanActive = true;
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 }, height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 30 }
+        }, audio: false
+      })
         .then(function (stream) {
           if (!kasirScanActive) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-          kasirScanStream = stream; video.srcObject = stream; return video.play();
+          kasirScanStream = stream;
+          var track = stream.getVideoTracks && stream.getVideoTracks()[0];
+          if (track && track.applyConstraints) {
+            track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
+          }
+          video.srcObject = stream; return video.play();
         }).then(function () {
           function deteksi() {
             if (!kasirScanActive || !video || !video.srcObject) return;
+            if (video.readyState < 2) { if (kasirScanActive) setTimeout(deteksi, 80); return; }
             detector.detect(video).then(function (hasil) {
               if (hasil && hasil.length && kasirScanActive) {
                 var kode = String(hasil[0].rawValue || '').trim();
                 if (kode) {
                   stopKasirScanner(); tutupDialog();
-                  var cari = $('#cariProduk');
-                  if (cari) { cari.value = kode; katAktif = 'Semua'; renderPOS(); cari.focus(); }
-                  toast('Barcode terbaca: ' + kode + '. Pilih barang dari hasil pencarian.');
+                  prosesBarcodeKasir(kode);
                   return;
                 }
               }
-              if (kasirScanActive) setTimeout(deteksi, 180);
-            }).catch(function () { if (kasirScanActive) setTimeout(deteksi, 300); });
+              if (kasirScanActive) setTimeout(deteksi, 90);
+            }).catch(function () { if (kasirScanActive) setTimeout(deteksi, 160); });
           }
           deteksi();
         }).catch(function (err) {
