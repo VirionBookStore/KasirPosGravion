@@ -1389,9 +1389,29 @@ sel.value = cabangTransaksiAktif || '';
     }
     function garis() { content.push({ type: 'divider' }); }
 
-    // Header dibuat tegas dan terpusat; isi struk memakai ukuran normal ESC/POS
-    // agar tetap mudah dibaca pada kertas thermal.
-    if (t.nama) txt(t.nama, { align: 'center', bold: true, size: 'large' });
+    // Logo toko: konversi PNG ke raster kecil agar kompatibel dengan ESC/POS.
+    if (KONFIG.logo) {
+      try {
+        var logoRes = await fetch(KONFIG.logo, { cache: 'force-cache' });
+        if (logoRes.ok) {
+          var logoBitmap = await createImageBitmap(await logoRes.blob());
+          var logoScale = Math.min(1, 384 / logoBitmap.width);
+          var logoCanvas = document.createElement('canvas');
+          logoCanvas.width = Math.max(1, Math.round(logoBitmap.width * logoScale));
+          logoCanvas.height = Math.max(1, Math.round(logoBitmap.height * logoScale));
+          var logoCtx = logoCanvas.getContext('2d');
+          logoCtx.fillStyle = '#ffffff';
+          logoCtx.fillRect(0, 0, logoCanvas.width, logoCanvas.height);
+          logoCtx.drawImage(logoBitmap, 0, 0, logoCanvas.width, logoCanvas.height);
+          var logoBase64 = logoCanvas.toDataURL('image/png').split(',')[1];
+          if (logoBase64) content.push({ type: 'image', base64: logoBase64, align: 'center', dither: false });
+          if (logoBitmap.close) logoBitmap.close();
+        }
+      } catch (logoErr) { console.warn('Logo struk tidak dapat dimuat:', logoErr); }
+    }
+
+    // Nama toko memakai ukuran normal agar tidak terpotong pada kertas 58/80 mm.
+    if (t.nama) txt(t.nama, { align: 'center', bold: true, size: 'normal' });
     if (t.alamat) txt(t.alamat, { align: 'center' });
     if (t.telp) txt('Telp: ' + t.telp, { align: 'center' });
     garis();
@@ -1417,9 +1437,8 @@ sel.value = cabangTransaksiAktif || '';
     row(String(trx.metode || '').toUpperCase(), rp(trx.bayar));
     if (trx.metode === 'tunai') row('Kembali', rp(trx.kembali));
     garis();
-    if (t.footer) txt(t.footer, { align: 'center', bold: true });
-    txt('Terima kasih atas kunjungan Anda', { align: 'center' });
-    content.push({ type: 'feed', lines: 3 });
+    txt(t.footer || 'Terima kasih atas kunjungan Anda', { align: 'center', bold: true });
+    content.push({ type: 'feed', lines: 1 });
 
     try {
       var healthRes = await fetch(BRIDGE + '/health', { method: 'GET', cache: 'no-store' });
