@@ -1381,29 +1381,28 @@ sel.value = cabangTransaksiAktif || '';
     var BRIDGE = 'http://localhost:9100';
     var t = D.toko || {};
     var content = [];
+
     function txt(text, opts) {
       content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
     }
     function row(left, right, bold) {
-      // Cetak label dan nominal dalam satu baris teks monospace.
-      // 42 kolom untuk printer 80 mm agar nominal tetap rata di kanan.
+      // Meniru format struk pembanding: label di kiri, nominal di kanan, satu baris.
       var l = String(left == null ? '' : left);
       var r = String(right == null ? '' : right);
-      var lebar = 42;
-      var maksKiri = Math.max(1, lebar - r.length - 1);
-      if (l.length > maksKiri) l = l.slice(0, maksKiri);
-      var spasi = Math.max(1, lebar - l.length - r.length);
-      txt(l + ' '.repeat(spasi) + r, { bold: !!bold });
+      var columns = 42;
+      var maxLeft = Math.max(1, columns - r.length - 1);
+      if (l.length > maxLeft) l = l.slice(0, maxLeft);
+      txt(l + ' '.repeat(Math.max(1, columns - l.length - r.length)) + r, { bold: !!bold });
     }
     function garis() { content.push({ type: 'divider' }); }
 
-    // Logo toko: konversi PNG ke raster kecil agar kompatibel dengan ESC/POS.
+    // Logo dibuat lebih kecil agar tidak mendominasi bagian kepala struk.
     if (KONFIG.logo) {
       try {
         var logoRes = await fetch(KONFIG.logo, { cache: 'force-cache' });
         if (logoRes.ok) {
           var logoBitmap = await createImageBitmap(await logoRes.blob());
-          var logoScale = Math.min(1, 180 / logoBitmap.width);
+          var logoScale = Math.min(1, 120 / logoBitmap.width);
           var logoCanvas = document.createElement('canvas');
           logoCanvas.width = Math.max(1, Math.round(logoBitmap.width * logoScale));
           logoCanvas.height = Math.max(1, Math.round(logoBitmap.height * logoScale));
@@ -1415,15 +1414,17 @@ sel.value = cabangTransaksiAktif || '';
           if (logoBase64) content.push({ type: 'image', base64: logoBase64, align: 'center', dither: false });
           if (logoBitmap.close) logoBitmap.close();
         }
-      } catch (logoErr) { console.warn('Logo struk tidak dapat dimuat:', logoErr); }
+      } catch (logoErr) {
+        console.warn('Logo struk tidak dapat dimuat:', logoErr);
+      }
     }
 
-    // Nama toko memakai ukuran normal agar tidak terpotong pada kertas 58/80 mm.
-    if (t.nama) txt(t.nama, { align: 'center', bold: true, size: 'normal' });
+    // Header ringkas mengikuti struk pembanding dari aplikasi lama.
+    if (t.nama) txt(t.nama, { align: 'center', size: 'normal' });
     if (t.alamat) txt(t.alamat, { align: 'center' });
-    if (t.telp) txt('Telp: ' + t.telp, { align: 'center' });
+    if (t.telp) txt(t.telp, { align: 'center' });
     garis();
-    txt('No: ' + trx.id, { bold: true });
+    txt('No: ' + (trx.id || '-'));
     txt(fmtWaktu(trx.waktu));
     txt('Kasir: ' + (trx.kasir || '-'));
     garis();
@@ -1431,21 +1432,22 @@ sel.value = cabangTransaksiAktif || '';
     (trx.items || []).forEach(function (i) {
       var nama = String(i.nama || 'Barang') + (i.varian ? ' (' + i.varian + ')' : '');
       if (i.catatan) nama += ' - ' + i.catatan;
-      txt(nama, { bold: true });
+      txt(nama);
       var bruto = Number(i.qty || 0) * Number(i.harga || 0);
       row(String(i.qty || 0) + ' x ' + rp(i.harga), rp(bruto));
       var disc = Math.max(0, Number(i.diskon_item || 0));
-      if (disc) row('  Diskon barang', '-' + rp(disc));
+      if (disc) row('Diskon barang', '-' + rp(disc));
     });
 
     garis();
     row('Subtotal', rp(trx.subtotal));
-    if (trx.diskon) row('Diskon transaksi', '-' + rp(trx.diskon));
+    if (Number(trx.diskon || 0)) row('Diskon', '-' + rp(trx.diskon));
     row('TOTAL', rp(trx.total), true);
-    row(String(trx.metode || '').toUpperCase(), rp(trx.bayar));
+    var metodeLabel = String(trx.metode || '').toUpperCase();
+    row(metodeLabel, rp(trx.bayar));
     if (trx.metode === 'tunai') row('Kembali', rp(trx.kembali));
     garis();
-    txt(t.footer || 'Terima kasih atas kunjungan Anda', { align: 'center', bold: true });
+    txt(t.footer || 'Terima kasih sudah belanja!', { align: 'center' });
     content.push({ type: 'feed', lines: 1 });
 
     try {
@@ -1477,7 +1479,6 @@ sel.value = cabangTransaksiAktif || '';
       toast('Cetak Bluetooth gagal: ' + msg);
     }
   }
-
   // ---------- Kelola produk (server GAS, per cabang) ----------
   var cabangKatalogAktif = '';
   var dataKatalogServer = [];
