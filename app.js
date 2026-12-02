@@ -1385,7 +1385,15 @@ sel.value = cabangTransaksiAktif || '';
       content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
     }
     function row(left, right, bold) {
-      content.push({ type: 'row', left: String(left == null ? '' : left), right: String(right == null ? '' : right), bold: !!bold });
+      // Cetak label dan nominal dalam satu baris teks monospace.
+      // 42 kolom untuk printer 80 mm agar nominal tetap rata di kanan.
+      var l = String(left == null ? '' : left);
+      var r = String(right == null ? '' : right);
+      var lebar = 42;
+      var maksKiri = Math.max(1, lebar - r.length - 1);
+      if (l.length > maksKiri) l = l.slice(0, maksKiri);
+      var spasi = Math.max(1, lebar - l.length - r.length);
+      txt(l + ' '.repeat(spasi) + r, { bold: !!bold });
     }
     function garis() { content.push({ type: 'divider' }); }
 
