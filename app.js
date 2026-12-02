@@ -2255,9 +2255,22 @@ sel.value = cabangTransaksiAktif || '';
       return;
     }
     var p = cocok[0];
+
+    // Tampilkan kartu produk hasil scan terlebih dahulu, seperti alur katalog awal.
+    // Dengan pencarian diarahkan ke nama barang, kartu tetap terlihat dan badge Qty
+    // langsung memperlihatkan jumlah yang sudah masuk ke keranjang.
+    var cariKasir = $('#cariProduk');
+    if (cariKasir) {
+      cariKasir.value = p.nama;
+      katAktif = 'Semua';
+      jumlahProdukTampil = 80;
+      renderPOS();
+    }
+
     if (Number(p.stok || 0) <= 0) return toast('Stok ' + p.nama + ' tidak tersedia di cabang/katalog aktif.');
     if (!p.varian || !p.varian.length) return toast('Varian/harga produk ' + p.nama + ' belum tersedia.');
-    // Produk hasil sinkronisasi GAS saat ini menggunakan satu varian Reguler.
+    // Produk dengan satu varian langsung masuk Qty 1; scan ulang menambah Qty otomatis.
+    // Produk dengan beberapa varian tetap meminta kasir memilih varian yang benar.
     if (p.varian.length > 1) {
       pilihVarian(p);
       return;
