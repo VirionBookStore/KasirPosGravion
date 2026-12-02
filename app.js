@@ -1385,7 +1385,14 @@ sel.value = cabangTransaksiAktif || '';
       content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
     }
     function row(left, right, bold) {
-      content.push({ type: 'row', left: String(left == null ? '' : left), right: String(right == null ? '' : right), bold: !!bold });
+      // Satu baris teks monospace agar label dan nominal tidak turun ke baris berikutnya.
+      var l = String(left == null ? '' : left);
+      var r = String(right == null ? '' : right);
+      var lebar = 32; // aman untuk printer thermal 58 mm
+      var maksKiri = Math.max(1, lebar - r.length - 1);
+      if (l.length > maksKiri) l = l.slice(0, maksKiri);
+      var spasi = Math.max(1, lebar - l.length - r.length);
+      txt(l + ' '.repeat(spasi) + r, { bold: !!bold });
     }
     function garis() { content.push({ type: 'divider' }); }
 
@@ -1395,7 +1402,7 @@ sel.value = cabangTransaksiAktif || '';
         var logoRes = await fetch(KONFIG.logo, { cache: 'force-cache' });
         if (logoRes.ok) {
           var logoBitmap = await createImageBitmap(await logoRes.blob());
-          var logoScale = Math.min(1, 384 / logoBitmap.width);
+          var logoScale = Math.min(1, 180 / logoBitmap.width);
           var logoCanvas = document.createElement('canvas');
           logoCanvas.width = Math.max(1, Math.round(logoBitmap.width * logoScale));
           logoCanvas.height = Math.max(1, Math.round(logoBitmap.height * logoScale));
