@@ -768,27 +768,32 @@
   }
 
   function hitung() {
-    var totalBeli = 0, totalRetur = 0, adaRetur = false;
+    var totalBeli = 0, totalRetur = 0, totalDiskonItem = 0, adaRetur = false;
     keranjang.forEach(function (i) {
       if (i.is_retur || i.qty < 0) {
         adaRetur = true;
         totalRetur += i.harga * Math.abs(i.qty);
       } else {
-        totalBeli += i.harga * i.qty;
+        var bruto = Math.max(0, Number(i.harga || 0) * Number(i.qty || 0));
+        var diskonItem = Math.min(bruto, Math.max(0, Number(i.diskon_item || 0)));
+        totalBeli += bruto;
+        totalDiskonItem += diskonItem;
       }
     });
-    var sub = totalBeli - totalRetur;
+    // Subtotal mengikuti backend: sudah dikurangi diskon per barang, sebelum diskon transaksi.
+    var sub = totalBeli - totalDiskonItem - totalRetur;
     var subPositif = Math.max(0, sub);
     var nilai = Math.max(0, parseFloat($('#inDiskon').value) || 0);
     var dis = $('#tipeDiskon').value === 'persen' ? Math.round(subPositif * Math.min(nilai, 100) / 100) : Math.min(nilai, subPositif);
     return {
       subtotal: sub,
       diskon: dis,
+      diskonItem: totalDiskonItem,
       total: sub - dis,
       totalBeli: totalBeli,
       totalRetur: totalRetur,
       adaRetur: adaRetur,
-      syaratTukarTerpenuhi: !adaRetur || (totalBeli > 0 && totalBeli >= totalRetur)
+      syaratTukarTerpenuhi: !adaRetur || (totalBeli - totalDiskonItem > 0 && totalBeli - totalDiskonItem >= totalRetur)
     };
   }
 
@@ -798,14 +803,16 @@
     $('#kerDaftar').innerHTML = keranjang.length ? keranjang.map(function (i, n) {
       var p = D.produk.find(function (x) { return x.id === i.pid; }) || { nama: i.nama, kategori: '', varian: [] };
       var isRet = !!(i.is_retur || i.qty < 0);
-      var nom = i.harga * i.qty;
+      var bruto = Number(i.harga || 0) * Number(i.qty || 0);
+      var diskonItem = isRet ? 0 : Math.min(Math.max(0, bruto), Math.max(0, Number(i.diskon_item || 0)));
+      var nom = isRet ? bruto : bruto - diskonItem;
       var subLabel = isRet
         ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · ' + rp(i.harga)
-        : esc(i.varian) + ' · ' + rp(i.harga);
+        : esc(i.varian) + ' · ' + rp(i.harga) + (diskonItem ? ' · <span style="color:#c0392b">Disc ' + rp(diskonItem) + '</span>' : '') + (i.catatan ? ' · <span>' + esc(i.catatan) + '</span>' : '');
       var ctrlQty = isRet
         ? '<span class="qty"><button data-n="' + n + '" data-hapus-retur="1" title="Hapus item retur" aria-label="Hapus retur">✕</button><span style="color:#c0392b;font-weight:700">' + i.qty + '</span></span>'
         : '<span class="qty"><button data-n="' + n + '" data-d="-1" aria-label="Kurangi ' + esc(i.nama) + '"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><span aria-live="polite">' + i.qty + '</span><button data-n="' + n + '" data-d="1" aria-label="Tambah ' + esc(i.nama) + '"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></span>';
-      return '<li' + (isRet ? ' style="background:rgba(192,57,43,.07);border-radius:8px;padding:6px"' : '') + '><span class="ker-thumb thumb" data-nada="' + nadaDari(p.kategori + p.nama) + '">' + ilustrasi(p) + '</span><span class="ker-info"><span class="nm">' + esc(i.nama) + '</span><span class="vr">' + subLabel + '</span></span><span class="jml"><b' + (isRet ? ' style="color:#c0392b"' : '') + '>' + (nom < 0 ? '-' + rp(Math.abs(nom)) : rp(nom)) + '</b>' + ctrlQty + '</span></li>';
+      return '<li data-edit-item="' + n + '"' + (isRet ? ' style="background:rgba(192,57,43,.07);border-radius:8px;padding:6px"' : '') + '><span class="ker-thumb thumb" data-nada="' + nadaDari(p.kategori + p.nama) + '" title="Ketuk untuk edit barang">' + ilustrasi(p) + '</span><span class="ker-info" title="Ketuk untuk edit barang"><span class="nm">' + esc(i.nama) + '</span><span class="vr">' + subLabel + '</span></span><span class="jml"><b' + (isRet ? ' style="color:#c0392b"' : '') + '>' + (nom < 0 ? '-' + rp(Math.abs(nom)) : rp(nom)) + '</b>' + ctrlQty + '</span></li>';
     }).join('') : '<li class="ker-kosong"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="10" width="36" height="46" rx="6"/><path d="M22 22h20M22 30h20M22 38h12"/></svg><b>Belum ada pesanan</b><span>Ketuk menu di kiri untuk menambah.</span></li>';
     $('#kerNomor').textContent = '#' + String((D.nomor || 0) + 1).padStart(4, '0');
     $('#kerJumlah').textContent = jml + ' item';
@@ -814,6 +821,61 @@
     $('#btnBayar').disabled = !keranjang.length || !h.syaratTukarTerpenuhi;
     $('#fabJumlah').textContent = jml; $('#fabTotal').textContent = h.total < 0 ? '-' + rp(Math.abs(h.total)) : rp(h.total);
     var kd = $('#kDiskonBaris'); if (kd) kd.classList.toggle('ada', h.diskon > 0);
+  }
+
+  function bukaEditItemKeranjang(idx) {
+    var item = keranjang[idx];
+    if (!item || item.is_retur || Number(item.qty) < 0) return;
+    var qtyAwal = Math.max(1, Number(item.qty) || 1);
+    var hargaAwal = Math.max(0, Number(item.harga) || 0);
+    var diskonAwal = Math.max(0, Number(item.diskon_item) || 0);
+    var catatanAwal = String(item.catatan || '');
+    dialog(
+      '<h3>Edit barang</h3>' +
+      '<div style="display:flex;align-items:center;gap:10px;padding:8px 0 14px;border-bottom:1px solid var(--garis)">' +
+        '<div class="thumb" style="width:48px;height:48px;flex:0 0 48px">' + ilustrasi(D.produk.find(function(p){return String(p.id)===String(item.pid);}) || {nama:item.nama,kategori:''}) + '</div>' +
+        '<div style="min-width:0"><b>' + esc(item.nama) + '</b><div class="redup kecil">' + esc(item.varian || '') + ' · Harga awal ' + rp(hargaAwal) + '</div></div>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0">' +
+        '<b>Jumlah barang</b><div class="qty"><button type="button" id="editQtyMinus" aria-label="Kurangi jumlah">−</button><input id="editQty" type="number" min="1" step="1" value="' + qtyAwal + '" style="width:58px;text-align:center"><button type="button" id="editQtyPlus" aria-label="Tambah jumlah">＋</button></div>' +
+      '</div>' +
+      '<div style="border-top:1px solid var(--garis);padding-top:12px">' +
+        '<label style="display:flex;align-items:center;gap:8px"><input id="editPakaiHarga" type="checkbox" ' + (item.harga_diubah ? 'checked' : '') + '> Ubah harga sementara</label>' +
+        '<div id="editHargaWrap" style="padding:8px 0 12px 24px"><input id="editHarga" type="number" min="0" step="1" value="' + hargaAwal + '" style="width:100%" placeholder="Harga baru per barang"></div>' +
+      '</div>' +
+      '<div style="border-top:1px solid var(--garis);padding-top:12px">' +
+        '<label style="display:flex;align-items:center;gap:8px"><input id="editPakaiDiskon" type="checkbox" ' + (diskonAwal > 0 ? 'checked' : '') + '> Ubah diskon penjualan</label>' +
+        '<div id="editDiskonWrap" style="display:flex;gap:8px;padding:8px 0 12px 24px"><input id="editDiskon" type="number" min="0" step="any" value="' + (item.diskon_tipe === 'persen' ? (item.diskon_nilai || 0) : diskonAwal) + '" style="flex:1;min-width:0" placeholder="Diskon"><select id="editDiskonTipe"><option value="rp" ' + (item.diskon_tipe !== 'persen' ? 'selected' : '') + '>Rp</option><option value="persen" ' + (item.diskon_tipe === 'persen' ? 'selected' : '') + '>%</option></select></div>' +
+      '</div>' +
+      '<div style="border-top:1px solid var(--garis);padding-top:12px">' +
+        '<label style="display:flex;align-items:center;gap:8px"><input id="editPakaiCatatan" type="checkbox" ' + (catatanAwal ? 'checked' : '') + '> Tambah catatan singkat</label>' +
+        '<div id="editCatatanWrap" style="padding:8px 0 12px 24px"><input id="editCatatan" type="text" maxlength="120" value="' + esc(catatanAwal) + '" style="width:100%" placeholder="Contoh: tanpa gula"></div>' +
+      '</div>' +
+      '<div class="dlg-aksi"><button type="button" class="tombol bahaya" id="editHapus">Hapus</button><button type="button" class="tombol utama" id="editSimpan">OK</button></div>',
+      function (f) {
+        var q = $('#editQty',f), h = $('#editHarga',f), d = $('#editDiskon',f);
+        var ckH = $('#editPakaiHarga',f), ckD = $('#editPakaiDiskon',f), ckC = $('#editPakaiCatatan',f);
+        function toggle(){ $('#editHargaWrap',f).style.display=ckH.checked?'block':'none'; $('#editDiskonWrap',f).style.display=ckD.checked?'flex':'none'; $('#editCatatanWrap',f).style.display=ckC.checked?'block':'none'; }
+        ckH.onchange=toggle; ckD.onchange=toggle; ckC.onchange=toggle; toggle();
+        $('#editQtyMinus',f).onclick=function(){q.value=Math.max(1,(Number(q.value)||1)-1);};
+        $('#editQtyPlus',f).onclick=function(){q.value=Math.max(1,(Number(q.value)||1)+1);};
+        $('#editHapus',f).onclick=function(){keranjang.splice(idx,1);renderKeranjang();updateKartuProduk(item.pid);tutupDialog();};
+        $('#editSimpan',f).onclick=function(){
+          var qty=Math.max(1,Math.floor(Number(q.value)||1));
+          var harga=ckH.checked?Math.max(0,Number(h.value)||0):hargaAwal;
+          var diskon=0, tipe='rp', nilai=0;
+          if(ckD.checked){
+            tipe=$('#editDiskonTipe',f).value;
+            nilai=Math.max(0,Number(d.value)||0);
+            diskon=tipe==='persen'?Math.round(qty*harga*Math.min(100,nilai)/100):Math.min(qty*harga,nilai);
+          }
+          item.qty=qty; item.harga=harga; item.harga_diubah=!!ckH.checked;
+          item.diskon_item=diskon; item.diskon_tipe=ckD.checked?tipe:'rp'; item.diskon_nilai=ckD.checked?nilai:0;
+          item.catatan=ckC.checked?String($('#editCatatan',f).value||'').trim():'';
+          renderKeranjang(); updateKartuProduk(item.pid); tutupDialog();
+        };
+      }
+    );
   }
 
   function dialog(html, siap) {
@@ -1290,7 +1352,7 @@ sel.value = cabangTransaksiAktif || '';
       metode_bayar: String(metode || 'tunai').toUpperCase(), bayar: trx.bayar, kembali: trx.kembali,
       owner_username: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.username : '',
       owner_password: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.password : '',
-      items: trx.items.map(function (i) { return { id_barang: i.pid, nama_barang: i.nama, varian: i.varian, qty: i.qty, harga: i.harga, diskon_item: 0 }; })
+      items: trx.items.map(function (i) { return { id_barang: i.pid, nama_barang: i.nama, varian: i.varian, qty: i.qty, harga: i.harga, diskon_item: Math.max(0, Number(i.diskon_item || 0)), catatan: i.catatan || '' }; })
     };
     otorisasiReturAktif = null;
     var saved = simpan();
@@ -1317,7 +1379,7 @@ sel.value = cabangTransaksiAktif || '';
     var t = D.toko;
     $('#struk').innerHTML = '<div class="tengah">' + (KONFIG.logo ? '<img class="struk-logo" src="' + esc(KONFIG.logo) + '" alt="" onerror="this.style.display=\'none\'">' : '') + '<h4>' + esc(t.nama) + '</h4>' + (t.alamat ? '<div>' + esc(t.alamat) + '</div>' : '') + (t.telp ? '<div>' + esc(t.telp) + '</div>' : '') + '</div>' +
       '<div class="gr"></div><div>' + trx.id + '</div><div>' + fmtWaktu(trx.waktu) + '</div><div>Kasir: ' + esc(trx.kasir) + '</div><div class="gr"></div>' +
-      trx.items.map(function (i) { return '<div>' + esc(i.nama) + (i.varian ? ' (' + esc(i.varian) + ')' : '') + '</div><div class="br"><span>' + i.qty + ' x ' + rp(i.harga) + '</span><span>' + rp(i.qty * i.harga) + '</span></div>'; }).join('') +
+      trx.items.map(function (i) { var bruto=i.qty*i.harga, disc=Math.max(0,Number(i.diskon_item||0)), net=bruto-disc; return '<div>' + esc(i.nama) + (i.varian ? ' (' + esc(i.varian) + ')' : '') + (i.catatan ? ' · ' + esc(i.catatan) : '') + '</div><div class="br"><span>' + i.qty + ' x ' + rp(i.harga) + '</span><span>' + rp(bruto) + '</span></div>' + (disc ? '<div class="br"><small>Diskon barang</small><small>-' + rp(disc) + '</small></div><div class="br"><small>Subtotal barang</small><small>' + rp(net) + '</small></div>' : ''); }).join('') +
       '<div class="gr"></div><div class="br"><span>Subtotal</span><span>' + rp(trx.subtotal) + '</span></div>' +
       (trx.diskon ? '<div class="br"><span>Diskon</span><span>-' + rp(trx.diskon) + '</span></div>' : '') +
       '<div class="br"><b>TOTAL</b><b>' + rp(trx.total) + '</b></div>' +
@@ -2353,7 +2415,12 @@ sel.value = cabangTransaksiAktif || '';
     $('#chipKategori').onclick = function (e) { var c = e.target.closest('.chip'); if (c) { katAktif = c.dataset.k; renderPOS(); } };
     $('#gridProduk').onclick = function (e) { var more = e.target.closest('[data-muat-lagi]'); if (more) { jumlahProdukTampil += 80; renderPOS(); return; } var k = e.target.closest('.kartu-produk'); if (k) pilihVarian(D.produk.find(function (p) { return p.id === k.dataset.id; })); };
     $('#kerDaftar').onclick = function (e) {
-      var b = e.target.closest('[data-n]'); if (!b) return;
+      var b = e.target.closest('[data-n]');
+      if (!b) {
+        var rowEdit = e.target.closest('[data-edit-item]');
+        if (rowEdit) bukaEditItemKeranjang(+rowEdit.dataset.editItem);
+        return;
+      }
       var idx = +b.dataset.n;
       var it = keranjang[idx];
       if (!it) return;
