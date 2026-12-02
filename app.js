@@ -828,6 +828,7 @@
     if (!item || item.is_retur || Number(item.qty) < 0) return;
     var qtyAwal = Math.max(1, Number(item.qty) || 1);
     var hargaAwal = Math.max(0, Number(item.harga) || 0);
+    var hargaDasar = Math.max(0, item.harga_asli != null ? Number(item.harga_asli) : hargaAwal);
     var diskonAwal = Math.max(0, Number(item.diskon_item) || 0);
     var catatanAwal = String(item.catatan || '');
     dialog(
@@ -862,7 +863,8 @@
         $('#editHapus',f).onclick=function(){keranjang.splice(idx,1);renderKeranjang();updateKartuProduk(item.pid);tutupDialog();};
         $('#editSimpan',f).onclick=function(){
           var qty=Math.max(1,Math.floor(Number(q.value)||1));
-          var harga=ckH.checked?Math.max(0,Number(h.value)||0):hargaAwal;
+          var harga=ckH.checked?Math.max(0,Number(h.value)||0):hargaDasar;
+          if(item.harga_asli==null)item.harga_asli=hargaDasar;
           var diskon=0, tipe='rp', nilai=0;
           if(ckD.checked){
             tipe=$('#editDiskonTipe',f).value;
