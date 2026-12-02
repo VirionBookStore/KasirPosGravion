@@ -1385,14 +1385,7 @@ sel.value = cabangTransaksiAktif || '';
       content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
     }
     function row(left, right, bold) {
-      // Satu baris teks monospace agar label dan nominal tidak turun ke baris berikutnya.
-      var l = String(left == null ? '' : left);
-      var r = String(right == null ? '' : right);
-      var lebar = 32; // aman untuk printer thermal 58 mm
-      var maksKiri = Math.max(1, lebar - r.length - 1);
-      if (l.length > maksKiri) l = l.slice(0, maksKiri);
-      var spasi = Math.max(1, lebar - l.length - r.length);
-      txt(l + ' '.repeat(spasi) + r, { bold: !!bold });
+      content.push({ type: 'row', left: String(left == null ? '' : left), right: String(right == null ? '' : right), bold: !!bold });
     }
     function garis() { content.push({ type: 'divider' }); }
 
