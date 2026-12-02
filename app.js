@@ -1376,19 +1376,79 @@ sel.value = cabangTransaksiAktif || '';
     renderPOS();
   }
 
-  // ---------- Struk 58mm ----------
-  function cetak(trx) {
-    var t = D.toko;
-    $('#struk').innerHTML = '<div class="tengah">' + (KONFIG.logo ? '<img class="struk-logo" src="' + esc(KONFIG.logo) + '" alt="" onerror="this.style.display=\'none\'">' : '') + '<h4>' + esc(t.nama) + '</h4>' + (t.alamat ? '<div>' + esc(t.alamat) + '</div>' : '') + (t.telp ? '<div>' + esc(t.telp) + '</div>' : '') + '</div>' +
-      '<div class="gr"></div><div>' + trx.id + '</div><div>' + fmtWaktu(trx.waktu) + '</div><div>Kasir: ' + esc(trx.kasir) + '</div><div class="gr"></div>' +
-      trx.items.map(function (i) { var bruto=i.qty*i.harga, disc=Math.max(0,Number(i.diskon_item||0)), net=bruto-disc; return '<div>' + esc(i.nama) + (i.varian ? ' (' + esc(i.varian) + ')' : '') + (i.catatan ? ' · ' + esc(i.catatan) : '') + '</div><div class="br"><span>' + i.qty + ' x ' + rp(i.harga) + '</span><span>' + rp(bruto) + '</span></div>' + (disc ? '<div class="br"><small>Diskon barang</small><small>-' + rp(disc) + '</small></div><div class="br"><small>Subtotal barang</small><small>' + rp(net) + '</small></div>' : ''); }).join('') +
-      '<div class="gr"></div><div class="br"><span>Subtotal</span><span>' + rp(trx.subtotal) + '</span></div>' +
-      (trx.diskon ? '<div class="br"><span>Diskon</span><span>-' + rp(trx.diskon) + '</span></div>' : '') +
-      '<div class="br"><b>TOTAL</b><b>' + rp(trx.total) + '</b></div>' +
-      '<div class="br"><span>' + trx.metode.toUpperCase() + '</span><span>' + rp(trx.bayar) + '</span></div>' +
-      (trx.metode === 'tunai' ? '<div class="br"><span>Kembali</span><span>' + rp(trx.kembali) + '</span></div>' : '') +
-      '<div class="gr"></div><div class="tengah">' + esc(t.footer) + '</div>';
-    window.print();
+  // ---------- Cetak struk Bluetooth via Cleanter (ESC/POS) ----------
+  async function cetak(trx) {
+    var BRIDGE = 'http://localhost:9100';
+    var t = D.toko || {};
+    var content = [];
+    function txt(text, opts) {
+      content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
+    }
+    function row(left, right, bold) {
+      content.push({ type: 'row', left: String(left == null ? '' : left), right: String(right == null ? '' : right), bold: !!bold });
+    }
+    function garis() { content.push({ type: 'divider' }); }
+
+    // Header dibuat tegas dan terpusat; isi struk memakai ukuran normal ESC/POS
+    // agar tetap mudah dibaca pada kertas thermal.
+    if (t.nama) txt(t.nama, { align: 'center', bold: true, size: 'large' });
+    if (t.alamat) txt(t.alamat, { align: 'center' });
+    if (t.telp) txt('Telp: ' + t.telp, { align: 'center' });
+    garis();
+    txt('No: ' + trx.id, { bold: true });
+    txt(fmtWaktu(trx.waktu));
+    txt('Kasir: ' + (trx.kasir || '-'));
+    garis();
+
+    (trx.items || []).forEach(function (i) {
+      var nama = String(i.nama || 'Barang') + (i.varian ? ' (' + i.varian + ')' : '');
+      if (i.catatan) nama += ' - ' + i.catatan;
+      txt(nama, { bold: true });
+      var bruto = Number(i.qty || 0) * Number(i.harga || 0);
+      row(String(i.qty || 0) + ' x ' + rp(i.harga), rp(bruto));
+      var disc = Math.max(0, Number(i.diskon_item || 0));
+      if (disc) row('  Diskon barang', '-' + rp(disc));
+    });
+
+    garis();
+    row('Subtotal', rp(trx.subtotal));
+    if (trx.diskon) row('Diskon transaksi', '-' + rp(trx.diskon));
+    row('TOTAL', rp(trx.total), true);
+    row(String(trx.metode || '').toUpperCase(), rp(trx.bayar));
+    if (trx.metode === 'tunai') row('Kembali', rp(trx.kembali));
+    garis();
+    if (t.footer) txt(t.footer, { align: 'center', bold: true });
+    txt('Terima kasih atas kunjungan Anda', { align: 'center' });
+    content.push({ type: 'feed', lines: 3 });
+
+    try {
+      var healthRes = await fetch(BRIDGE + '/health', { method: 'GET', cache: 'no-store' });
+      if (!healthRes.ok) throw new Error('Cleanter tidak merespons. Buka aplikasi Cleanter dan tekan Mulai.');
+      var health = await healthRes.json();
+      if (!health.printer || !health.printer.connected) {
+        var problem = health.printer && health.printer.problem;
+        throw new Error(problem === 'bluetooth_disabled' ? 'Bluetooth Android belum aktif.' :
+          problem === 'printer_not_connected' ? 'Pilih printer RPP02N sebagai printer default di Cleanter.' :
+          'Printer belum terhubung. Periksa Cleanter dan printer RPP02N.');
+      }
+      var printRes = await fetch(BRIDGE + '/print', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paperWidth: 80,
+          cut: true,
+          reference: String(trx.id || 'Transaksi Gravion'),
+          content: content
+        })
+      });
+      var result = await printRes.json().catch(function () { return {}; });
+      if (!printRes.ok) throw new Error(result.fix || result.detail || result.error || 'Gagal mengirim struk ke printer.');
+      toast('Struk berhasil dikirim ke printer Bluetooth.');
+    } catch (err) {
+      console.error('Cetak Bluetooth Cleanter:', err);
+      var msg = err && err.message ? err.message : 'Tidak dapat menghubungi Cleanter.';
+      toast('Cetak Bluetooth gagal: ' + msg);
+    }
   }
 
   // ---------- Kelola produk (server GAS, per cabang) ----------
