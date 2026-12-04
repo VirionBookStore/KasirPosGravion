@@ -2291,15 +2291,10 @@ sel.value = cabangTransaksiAktif || '';
   var laporanRowsExport = [];
   var laporanNamaKolom = [];
   function rincianPenjualanLaporan(list, jenis) {
-    var grup = {};
+    var grupTotal = {};
     list.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
-      // Diskon transaksi dialokasikan hanya ke nilai penjualan positif.
-      var dasarJual = items.reduce(function (s, it) {
-        var qty = Number(it.qty) || 0, harga = Number(it.harga) || 0;
-        if (qty <= 0) return s;
-        return s + Math.max(0, qty * harga - (Number(it.diskon_item) || 0));
-      }, 0);
+      var grupTrx = {};
       items.forEach(function (it) {
         var pid = String(it.pid || it.id_barang || '');
         var master = (D.produk || []).find(function (p) { return String(p.id) === pid; }) || {};
@@ -2307,23 +2302,31 @@ sel.value = cabangTransaksiAktif || '';
         var idSupplier = String(it.id_supplier || master.id_supplier || '').trim();
         var qty = Number(it.qty) || 0;
         var harga = Number(it.harga) || 0;
-        // Qty negatif adalah barang retur/tukar: nilainya harus mengurangi omzet.
-        var bruto = qty * harga;
-        var diskonItem = qty > 0 ? Math.min(Math.max(0, bruto), Math.max(0, Number(it.diskon_item) || 0)) : 0;
-        var nilaiSebelumDiskonTrx = bruto - diskonItem;
-        var diskonTrx = (qty > 0 && dasarJual > 0)
-          ? (Number(trx.diskon) || 0) * nilaiSebelumDiskonTrx / dasarJual : 0;
-        var nilai = nilaiSebelumDiskonTrx - diskonTrx;
+        // Retur/tukar (qty negatif) mengurangi qty dan omzet; diskon item hanya untuk penjualan.
+        var nilai = qty * harga;
+        if (qty > 0) nilai -= Math.min(Math.max(0, nilai), Math.max(0, Number(it.diskon_item) || 0));
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
-        if (!grup[key]) grup[key] = jenis === 'supplier'
-          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, transaksi: 0 }
-          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0, transaksi: 0 };
-        grup[key].qty += qty;
-        grup[key].omzet += nilai;
-        grup[key].transaksi += 1;
+        if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
+          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0 }
+          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0 };
+        grupTrx[key].qty += qty;
+        grupTrx[key].omzet += nilai;
+      });
+      // Diskon transaksi dibagi ke kelompok yang benar-benar masih memiliki nilai penjualan bersih.
+      var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) {
+        return s + Math.max(0, grupTrx[k].omzet);
+      }, 0);
+      Object.keys(grupTrx).forEach(function (key) {
+        var x = grupTrx[key];
+        var diskon = dasarDiskon > 0 && x.omzet > 0
+          ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
+        if (!grupTotal[key]) grupTotal[key] = Object.assign({}, x, { transaksi: 0 });
+        grupTotal[key].qty += x.qty;
+        grupTotal[key].omzet += x.omzet - diskon;
+        if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
       });
     });
-    return Object.keys(grup).map(function (k) { return grup[k]; }).sort(function (a,b) { return b.omzet-a.omzet; });
+    return Object.keys(grupTotal).map(function (k) { return grupTotal[k]; }).sort(function (a,b) { return b.omzet-a.omzet; });
   }
   function renderLaporan() {
     var awal = $('#tglLaporanDari'), akhir = $('#tglLaporanSampai'), cabang = $('#cabangLaporan');
