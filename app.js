@@ -2255,38 +2255,87 @@ sel.value = cabangTransaksiAktif || '';
   function ringkasan(list) {
     var omzet = 0, item = 0, perProduk = {}, metode = { tunai: 0, qris: 0, transfer: 0 };
     list.forEach(function (x) {
-      omzet += x.total; metode[x.metode] = (metode[x.metode] || 0) + x.total;
-      x.items.forEach(function (i) { item += i.qty; var k = i.nama; perProduk[k] = perProduk[k] || { nama: k, qty: 0, nilai: 0 }; perProduk[k].qty += i.qty; perProduk[k].nilai += i.qty * i.harga; });
+      omzet += Number(x.total) || 0;
+      var m = String(x.metode || 'tunai').toLowerCase();
+      metode[m] = (metode[m] || 0) + (Number(x.total) || 0);
+      (x.items || []).forEach(function (i) {
+        item += Number(i.qty) || 0;
+        var k = i.nama || 'Produk';
+        perProduk[k] = perProduk[k] || { nama: k, qty: 0, nilai: 0 };
+        perProduk[k].qty += Number(i.qty) || 0;
+        perProduk[k].nilai += (Number(i.qty) || 0) * (Number(i.harga) || 0);
+      });
     });
     var top = Object.keys(perProduk).map(function (k) { return perProduk[k]; }).sort(function (a, b) { return b.qty - a.qty || b.nilai - a.nilai; });
     return { omzet: omzet, trx: list.length, item: item, rata: list.length ? omzet / list.length : 0, top: top, metode: metode };
   }
+  function isiFilterCabangLaporan() {
+    var sel = $('#cabangLaporan');
+    if (!sel) return;
+    var lama = sel.value || 'SEMUA';
+    var daftar = Array.isArray(D.cabang) ? D.cabang.filter(function (x) {
+      return String(x.status || 'AKTIF').toUpperCase() === 'AKTIF' && String(x.id_cabang || '').trim();
+    }) : [];
+    var opts = '<option value="SEMUA">Semua cabang</option>' + daftar.map(function (x) {
+      return '<option value="' + esc(x.id_cabang) + '">' + esc(x.nama_cabang || x.id_cabang) + '</option>';
+    }).join('');
+    sel.innerHTML = opts;
+    sel.value = Array.from(sel.options).some(function (o) { return o.value === lama; }) ? lama : 'SEMUA';
+    if (pengguna && pengguna.peran !== 'owner' && pengguna.id_cabang) {
+      sel.value = pengguna.id_cabang;
+      sel.disabled = true;
+    } else {
+      sel.disabled = false;
+    }
+  }
   function renderLaporan() {
-    var inp = $('#tglLaporan'); if (!inp.value) inp.value = tglKey(new Date());
-    var t = new Date(inp.value + 'T00:00:00');
-    var dari = modeLap === 'hari' ? inp.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-01');
-    var sampai = modeLap === 'hari' ? inp.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-' + dua(new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+    var awal = $('#tglLaporanDari'), akhir = $('#tglLaporanSampai'), cabang = $('#cabangLaporan');
+    var hariIni = tglKey(new Date());
+    if (!awal.value) awal.value = hariIni;
+    if (!akhir.value) akhir.value = awal.value;
+    if (awal.value > akhir.value) akhir.value = awal.value;
+    akhir.min = awal.value;
+    awal.max = akhir.value;
+    isiFilterCabangLaporan();
+    var t = new Date(awal.value + 'T00:00:00');
+    var dari = modeLap === 'hari' ? awal.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-01');
+    var sampai = modeLap === 'hari' ? akhir.value : (t.getFullYear() + '-' + dua(t.getMonth() + 1) + '-' + dua(new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+    akhir.parentElement.style.display = modeLap === 'hari' ? '' : 'none';
+    awal.parentElement.style.display = '';
     tarikTransaksiServer(dari, sampai, false).then(function (adaBaru) {
       if (adaBaru && $('#hal-laporan').classList.contains('aktif')) renderLaporan();
     });
-    var list = D.transaksi.filter(function (x) { if (x.status === 'DIBATALKAN') return false; var d = new Date(x.waktu); return modeLap === 'hari' ? tglKey(d) === inp.value : d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth(); });
+    var filterCabang = cabang ? cabang.value : 'SEMUA';
+    var list = D.transaksi.filter(function (x) {
+      if (String(x.status || '').toUpperCase() === 'DIBATALKAN') return false;
+      var tanggal = tglKey(new Date(x.waktu));
+      if (tanggal < dari || tanggal > sampai) return false;
+      if (filterCabang !== 'SEMUA' && String(x.id_cabang || '') !== filterCabang) return false;
+      return true;
+    });
     var r = ringkasan(list);
     $('#kartuAngka').innerHTML = '<div class="angka sorot"><small>Omzet</small><b>' + rp(r.omzet) + '</b></div><div class="angka"><small>Transaksi</small><b>' + r.trx + '</b></div><div class="angka"><small>Item terjual</small><b>' + r.item + '</b></div><div class="angka"><small>Rata-rata/struk</small><b>' + rp(r.rata) + '</b></div>';
-    var batang = [];
-    if (modeLap === 'hari') {
+    var batang = [], rentangHari = Math.round((new Date(sampai + 'T00:00:00') - new Date(dari + 'T00:00:00')) / 86400000) + 1;
+    if (modeLap === 'hari' && rentangHari === 1) {
       $('#judulGrafik').textContent = 'Penjualan per jam';
       for (var j = 7; j <= 22; j++) batang.push({ l: j, v: 0 });
-      list.forEach(function (x) { var h = new Date(x.waktu).getHours(); var b = batang.find(function (z) { return z.l === h; }); if (b) b.v += x.total; });
+      list.forEach(function (x) { var h = new Date(x.waktu).getHours(); var b = batang.find(function (z) { return z.l === h; }); if (b) b.v += Number(x.total) || 0; });
     } else {
       $('#judulGrafik').textContent = 'Penjualan per tanggal';
-      var hari = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
-      for (var d = 1; d <= hari; d++) batang.push({ l: d, v: 0 });
-      list.forEach(function (x) { batang[new Date(x.waktu).getDate() - 1].v += x.total; });
+      var cursor = new Date(dari + 'T00:00:00');
+      while (tglKey(cursor) <= sampai) {
+        batang.push({ l: dua(cursor.getDate()) + '/' + dua(cursor.getMonth() + 1), key: tglKey(cursor), v: 0 });
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      list.forEach(function (x) {
+        var key = tglKey(new Date(x.waktu)), b = batang.find(function (z) { return z.key === key; });
+        if (b) b.v += Number(x.total) || 0;
+      });
     }
     var maks = Math.max.apply(null, batang.map(function (b) { return b.v; }).concat([1]));
     $('#grafik').innerHTML = batang.map(function (b, i) {
-      var lbl = modeLap === 'bulan' && i % 5 !== 0 && b.l !== batang.length ? '&nbsp;' : b.l;
-      return '<div class="kol" title="' + b.l + ': ' + rp(b.v) + '"><div class="batang' + (b.v ? '' : ' nol') + '" style="height:' + (b.v / maks * 100) + '%"></div><small>' + lbl + '</small></div>';
+      var lbl = modeLap === 'bulan' && i % 5 !== 0 && i !== batang.length - 1 ? '&nbsp;' : b.l;
+      return '<div class="kol" title="' + esc(String(b.l)) + ': ' + rp(b.v) + '"><div class="batang' + (b.v ? '' : ' nol') + '" style="height:' + (b.v / maks * 100) + '%"></div><small>' + lbl + '</small></div>';
     }).join('');
     $('#terlaris').innerHTML = r.top.slice(0, 7).map(function (p) { return '<li><span>' + esc(p.nama) + '</span><b>' + p.qty + '×</b></li>'; }).join('') || '<li style="display:block" class="redup">Belum ada penjualan.</li>';
     $('#metodeRingkas').innerHTML = ['tunai', 'qris', 'transfer'].map(function (m) { return '<div><small class="redup">' + m.toUpperCase() + '</small><b>' + rp(r.metode[m]) + '</b></div>'; }).join('');
@@ -2625,7 +2674,7 @@ sel.value = cabangTransaksiAktif || '';
     };
 
     $('#segLaporan').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; modeLap = b.dataset.mode; $$('#segLaporan button').forEach(function (x) { x.classList.toggle('aktif', x === b); }); renderLaporan(); };
-    $('#tglLaporan').onchange = renderLaporan;
+    $('#tglLaporanDari').onchange = renderLaporan;\n    $('#tglLaporanSampai').onchange = renderLaporan;\n    $('#cabangLaporan').onchange = renderLaporan;
 
     var formUserOwner=$('#formUserOwner');
     if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
