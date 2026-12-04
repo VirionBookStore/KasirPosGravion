@@ -777,3 +777,75 @@ html.mode-pilih [data-pilih-hover]{outline:2px solid #f43f5e!important;outline-o
 
 /* toast peringatan di dalam dialog modal */
 .toast-dialog{display:none;position:sticky;bottom:8px;z-index:20;background:#7b1e1e;color:#fff;padding:14px 16px;margin:10px 0;border-radius:12px;font-weight:700;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}.toast-dialog.tampil{display:block}
+
+
+/* Laporan: kunci lebar halaman, scroll hanya pada grafik dan tabel rincian */
+#hal-laporan{
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow-x:clip;
+  box-sizing:border-box;
+}
+#hal-laporan *,
+#hal-laporan *::before,
+#hal-laporan *::after{box-sizing:border-box}
+#hal-laporan .hal-kepala,
+#hal-laporan .aksi,
+#hal-laporan .kartu-angka,
+#hal-laporan .dua-kolom,
+#hal-laporan .dua-kolom>.panel,
+#hal-laporan>.panel{
+  min-width:0;
+  max-width:100%;
+}
+#hal-laporan .dua-kolom{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#hal-laporan .laporan-grafik-panel{min-width:0;overflow:hidden}
+#hal-laporan .laporan-grafik-scroll{
+  display:block;
+  width:100%;
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+}
+#hal-laporan .laporan-grafik-scroll .grafik{
+  min-width:520px;
+  width:100%;
+}
+#hal-laporan #panelRincianLaporan{
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+}
+#hal-laporan #rincianLaporan{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow:hidden;
+}
+#hal-laporan #rincianLaporan .tabel-bungkus{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+}
+#hal-laporan #rincianLaporan table{
+  width:100%;
+  min-width:620px;
+  table-layout:auto;
+}
+@media(max-width:700px){
+  #hal-laporan .dua-kolom{grid-template-columns:minmax(0,1fr)}
+  #hal-laporan .laporan-grafik-scroll .grafik{min-width:520px}
+  #hal-laporan #rincianLaporan table{min-width:620px}
+}
