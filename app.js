@@ -2315,7 +2315,6 @@ sel.value = cabangTransaksiAktif || '';
           : 0;
         var nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
-        if (jenis === 'barang' && filterSupplier && idSupplier !== filterSupplier) return;
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
           ? { id: idSupplier, nama: supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0 }
           : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: idSupplier || '—', qty: 0, bruto: 0, omzet: 0, potongan: 0 };
@@ -2328,6 +2327,9 @@ sel.value = cabangTransaksiAktif || '';
       Object.keys(grupTrx).forEach(function (key) {
         var x = grupTrx[key];
         var diskonTrx = dasarDiskon > 0 && x.omzet > 0 ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
+        // Alokasi diskon nota dihitung dari seluruh item transaksi terlebih dahulu,
+        // baru hasilnya disaring agar filter supplier tidak mengambil diskon nota penuh.
+        if (jenis === 'barang' && filterSupplier && x.supplier !== filterSupplier) return;
         if (!grupTotal[key]) grupTotal[key] = jenis === 'supplier'
           ? { id: x.id, nama: x.nama, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 }
           : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 };
