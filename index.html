@@ -191,7 +191,19 @@
       <div class="kartu-angka" id="kartuAngka"></div>
       <div class="dua-kolom">
         <div class="panel"><h3 id="judulGrafik">Penjualan per jam</h3><div id="grafik" class="grafik"></div></div>
-        <div class="panel"><h3>Produk terlaris</h3><ol id="terlaris" class="terlaris"></ol></div>
+        <div class="panel" id="panelRincianLaporan">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <h3 style="margin:0">Rincian Penjualan</h3>
+            <button type="button" class="tombol utama" id="btnExportRincianLaporan">Export Excel</button>
+          </div>
+          <label style="display:block;margin:12px 0"><small class="redup">Kelompok laporan</small>
+            <select id="jenisRincianLaporan" class="cari-lebar">
+              <option value="barang">Penjualan per Barang</option>
+              <option value="supplier">Penjualan per Supplier</option>
+            </select>
+          </label>
+          <div id="rincianLaporan"><p class="redup kecil">Pilih periode dan cabang untuk melihat rincian penjualan.</p></div>
+        </div>
       </div>
       <div class="panel"><h3>Metode bayar</h3><div id="metodeRingkas" class="metode-ringkas"></div></div>
     </section>
@@ -297,6 +309,6 @@
 <script src="storage.js"></script>
   <script src="api.js?v=1.2.5-user"></script>
   <script src="tema.js"></script>
-  <script src="app.js?v=laporan-periode-cabang-3"></script>
+  <script src="app.js?v=laporan-rincian-barang-supplier-1"></script>
 </body>
 </html>
