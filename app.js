@@ -2052,7 +2052,7 @@ sel.value = cabangTransaksiAktif || '';
           id_cabang: String(srv.id_cabang || ''),
           nama_cabang: String(srv.nama_cabang || srv.id_cabang || ''),
           subtotal: Number(srv.subtotal) || Number(srv.total) || 0,
-          diskon: Number(srv.diskon) || 0,
+          diskon: Number(srv.diskon != null ? srv.diskon : (srv.diskon_transaksi != null ? srv.diskon_transaksi : (srv.potongan != null ? srv.potongan : 0))) || 0,
           total: Number(srv.total) || 0,
           metode: String(srv.metode || 'tunai').toLowerCase(),
           bayar: Number(srv.bayar) || Number(srv.total) || 0,
@@ -2065,7 +2065,10 @@ sel.value = cabangTransaksiAktif || '';
               nama: String(it.nama || it.nama_barang || 'Barang'),
               varian: String(it.varian || 'Reguler'),
               qty: Number(it.qty) || 1,
-              harga: Number(it.harga) || 0
+              harga: Number(it.harga) || 0,
+              diskon_item: Number(it.diskon_item != null ? it.diskon_item : (it.diskon != null ? it.diskon : (it.potongan != null ? it.potongan : 0))) || 0,
+              id_supplier: String(it.id_supplier || ''),
+              nama_supplier: String(it.nama_supplier || '')
             };
           }) : []
         };
