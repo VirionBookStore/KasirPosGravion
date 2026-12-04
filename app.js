@@ -768,11 +768,15 @@
   }
 
   function hitung() {
-    var totalBeli = 0, totalRetur = 0, totalDiskonItem = 0, adaRetur = false;
+    var totalBeli = 0, totalRetur = 0, totalReturBruto = 0, totalDiskonRetur = 0, totalDiskonItem = 0, adaRetur = false;
     keranjang.forEach(function (i) {
       if (i.is_retur || i.qty < 0) {
         adaRetur = true;
-        totalRetur += i.harga * Math.abs(i.qty);
+        var brutoRetur = Math.max(0, Number(i.harga || 0) * Math.abs(Number(i.qty || 0)));
+        var diskonRetur = Math.min(brutoRetur, Math.max(0, Number(i.diskon_item || 0)));
+        totalReturBruto += brutoRetur;
+        totalDiskonRetur += diskonRetur;
+        totalRetur += brutoRetur - diskonRetur;
       } else {
         var bruto = Math.max(0, Number(i.harga || 0) * Number(i.qty || 0));
         var diskonItem = Math.min(bruto, Math.max(0, Number(i.diskon_item || 0)));
@@ -780,7 +784,7 @@
         totalDiskonItem += diskonItem;
       }
     });
-    // Subtotal mengikuti backend: sudah dikurangi diskon per barang, sebelum diskon transaksi.
+    // Nilai retur yang mengurangi tagihan adalah nilai bersih setelah diskon retur.
     var sub = totalBeli - totalDiskonItem - totalRetur;
     var subPositif = Math.max(0, sub);
     var nilai = Math.max(0, parseFloat($('#inDiskon').value) || 0);
@@ -792,6 +796,8 @@
       total: sub - dis,
       totalBeli: totalBeli,
       totalRetur: totalRetur,
+      totalReturBruto: totalReturBruto,
+      totalDiskonRetur: totalDiskonRetur,
       adaRetur: adaRetur,
       syaratTukarTerpenuhi: !adaRetur || (totalBeli - totalDiskonItem > 0 && totalBeli - totalDiskonItem >= totalRetur)
     };
@@ -804,10 +810,10 @@
       var p = D.produk.find(function (x) { return x.id === i.pid; }) || { nama: i.nama, kategori: '', varian: [] };
       var isRet = !!(i.is_retur || i.qty < 0);
       var bruto = Number(i.harga || 0) * Number(i.qty || 0);
-      var diskonItem = isRet ? 0 : Math.min(Math.max(0, bruto), Math.max(0, Number(i.diskon_item || 0)));
-      var nom = isRet ? bruto : bruto - diskonItem;
+      var diskonItem = isRet ? Math.min(Math.abs(bruto), Math.max(0, Number(i.diskon_item || 0))) : Math.min(Math.max(0, bruto), Math.max(0, Number(i.diskon_item || 0)));
+      var nom = isRet ? bruto + diskonItem : bruto - diskonItem;
       var subLabel = isRet
-        ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · ' + rp(i.harga)
+        ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · Brutto ' + rp(Math.abs(bruto)) + (diskonItem ? ' · Diskon ' + rp(diskonItem) : '') + ' · Bersih ' + rp(Math.abs(nom))
         : esc(i.varian) + ' · ' + rp(i.harga) + (diskonItem ? ' · <span style="color:#c0392b">Disc ' + rp(diskonItem) + '</span>' : '') + (i.catatan ? ' · <span>' + esc(i.catatan) + '</span>' : '');
       var ctrlQty = isRet
         ? '<span class="qty"><button data-n="' + n + '" data-hapus-retur="1" title="Hapus item retur" aria-label="Hapus retur">✕</button><span style="color:#c0392b;font-weight:700">' + i.qty + '</span></span>'
