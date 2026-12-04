@@ -768,11 +768,15 @@
   }
 
   function hitung() {
-    var totalBeli = 0, totalRetur = 0, totalDiskonItem = 0, adaRetur = false;
+    var totalBeli = 0, totalRetur = 0, totalReturBruto = 0, totalDiskonRetur = 0, totalDiskonItem = 0, adaRetur = false;
     keranjang.forEach(function (i) {
       if (i.is_retur || i.qty < 0) {
         adaRetur = true;
-        totalRetur += i.harga * Math.abs(i.qty);
+        var brutoRetur = Math.max(0, Number(i.harga || 0) * Math.abs(Number(i.qty || 0)));
+        var diskonRetur = Math.min(brutoRetur, Math.max(0, Number(i.diskon_item || 0)));
+        totalReturBruto += brutoRetur;
+        totalDiskonRetur += diskonRetur;
+        totalRetur += brutoRetur - diskonRetur;
       } else {
         var bruto = Math.max(0, Number(i.harga || 0) * Number(i.qty || 0));
         var diskonItem = Math.min(bruto, Math.max(0, Number(i.diskon_item || 0)));
@@ -780,7 +784,7 @@
         totalDiskonItem += diskonItem;
       }
     });
-    // Subtotal mengikuti backend: sudah dikurangi diskon per barang, sebelum diskon transaksi.
+    // Nilai retur yang mengurangi tagihan adalah nilai bersih setelah diskon retur.
     var sub = totalBeli - totalDiskonItem - totalRetur;
     var subPositif = Math.max(0, sub);
     var nilai = Math.max(0, parseFloat($('#inDiskon').value) || 0);
@@ -792,6 +796,8 @@
       total: sub - dis,
       totalBeli: totalBeli,
       totalRetur: totalRetur,
+      totalReturBruto: totalReturBruto,
+      totalDiskonRetur: totalDiskonRetur,
       adaRetur: adaRetur,
       syaratTukarTerpenuhi: !adaRetur || (totalBeli - totalDiskonItem > 0 && totalBeli - totalDiskonItem >= totalRetur)
     };
@@ -804,10 +810,10 @@
       var p = D.produk.find(function (x) { return x.id === i.pid; }) || { nama: i.nama, kategori: '', varian: [] };
       var isRet = !!(i.is_retur || i.qty < 0);
       var bruto = Number(i.harga || 0) * Number(i.qty || 0);
-      var diskonItem = isRet ? 0 : Math.min(Math.max(0, bruto), Math.max(0, Number(i.diskon_item || 0)));
-      var nom = isRet ? bruto : bruto - diskonItem;
+      var diskonItem = isRet ? Math.min(Math.abs(bruto), Math.max(0, Number(i.diskon_item || 0))) : Math.min(Math.max(0, bruto), Math.max(0, Number(i.diskon_item || 0)));
+      var nom = isRet ? bruto + diskonItem : bruto - diskonItem;
       var subLabel = isRet
-        ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · ' + rp(i.harga)
+        ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · Brutto ' + rp(Math.abs(bruto)) + (diskonItem ? ' · Diskon ' + rp(diskonItem) : '') + ' · Bersih ' + rp(Math.abs(nom))
         : esc(i.varian) + ' · ' + rp(i.harga) + (diskonItem ? ' · <span style="color:#c0392b">Disc ' + rp(diskonItem) + '</span>' : '') + (i.catatan ? ' · <span>' + esc(i.catatan) + '</span>' : '');
       var ctrlQty = isRet
         ? '<span class="qty"><button data-n="' + n + '" data-hapus-retur="1" title="Hapus item retur" aria-label="Hapus retur">✕</button><span style="color:#c0392b;font-weight:700">' + i.qty + '</span></span>'
@@ -825,7 +831,52 @@
 
   function bukaEditItemKeranjang(idx) {
     var item = keranjang[idx];
-    if (!item || item.is_retur || Number(item.qty) < 0) return;
+    if (!item) return;
+    if (item.is_retur || Number(item.qty) < 0) {
+      var qtyReturAwal = Math.max(1, Math.abs(Number(item.qty) || 1));
+      var hargaReturAwal = Math.max(0, Number(item.harga) || 0);
+      var diskonReturAwal = Math.min(qtyReturAwal * hargaReturAwal, Math.max(0, Number(item.diskon_item) || 0));
+      var tipeReturAwal = item.diskon_tipe === 'persen' ? 'persen' : 'rp';
+      var nilaiReturAwal = tipeReturAwal === 'persen'
+        ? (qtyReturAwal * hargaReturAwal > 0 ? diskonReturAwal / (qtyReturAwal * hargaReturAwal) * 100 : 0)
+        : diskonReturAwal;
+      dialog(
+        '<h3>Diskon barang retur</h3>' +
+        '<p class="redup kecil">' + esc(item.nama) + ' · Harga brutto ' + rp(hargaReturAwal) + ' / barang</p>' +
+        '<label>Jumlah retur</label><input id="returEditQty" type="number" min="1" step="1" value="' + qtyReturAwal + '" style="width:100%;margin:6px 0 12px">' +
+        '<label>Jenis diskon</label><select id="returEditTipe" style="width:100%;margin:6px 0 12px"><option value="rp" ' + (tipeReturAwal === 'rp' ? 'selected' : '') + '>Nominal (Rp)</option><option value="persen" ' + (tipeReturAwal === 'persen' ? 'selected' : '') + '>Persentase (%)</option></select>' +
+        '<label>Diskon retur</label><input id="returEditDiskon" type="number" min="0" step="any" value="' + nilaiReturAwal + '" style="width:100%;margin:6px 0 12px">' +
+        '<div id="returEditRingkasan" class="redup kecil"></div>' +
+        '<div class="dlg-aksi"><button type="button" class="tombol bahaya" id="returEditHapus">Hapus retur</button><button type="button" class="tombol utama" id="returEditSimpan">Simpan</button></div>',
+        function (f) {
+          var q = $('#returEditQty', f), tipe = $('#returEditTipe', f), diskon = $('#returEditDiskon', f);
+          function hitungReturEdit() {
+            var qty = Math.max(1, Math.floor(Number(q.value) || 1));
+            var bruto = qty * hargaReturAwal;
+            var nilai = Math.max(0, Number(diskon.value) || 0);
+            var potongan = tipe.value === 'persen'
+              ? Math.round(bruto * Math.min(100, nilai) / 100)
+              : Math.min(bruto, nilai);
+            $('#returEditRingkasan', f).textContent = 'Brutto: ' + rp(bruto) + ' · Diskon: ' + rp(potongan) + ' · Nilai retur bersih: ' + rp(bruto - potongan);
+            return { qty: qty, bruto: bruto, diskon: potongan };
+          }
+          [q, tipe, diskon].forEach(function (el) { el.oninput = hitungReturEdit; el.onchange = hitungReturEdit; });
+          $('#returEditHapus', f).onclick = function () {
+            keranjang.splice(idx, 1); renderKeranjang(); tutupDialog();
+          };
+          $('#returEditSimpan', f).onclick = function () {
+            var hasil = hitungReturEdit();
+            item.qty = -hasil.qty;
+            item.diskon_item = hasil.diskon;
+            item.diskon_tipe = tipe.value;
+            item.diskon_nilai = Math.max(0, Number(diskon.value) || 0);
+            renderKeranjang(); tutupDialog();
+          };
+          hitungReturEdit();
+        }
+      );
+      return;
+    }
     var qtyAwal = Math.max(1, Number(item.qty) || 1);
     var hargaAwal = Math.max(0, Number(item.harga) || 0);
     var hargaDasar = Math.max(0, item.harga_asli != null ? Number(item.harga_asli) : hargaAwal);
