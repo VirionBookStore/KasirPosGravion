@@ -1354,6 +1354,23 @@ sel.value = cabangTransaksiAktif || '';
           var m = $('input[name=metode]:checked', f).value;
           var bayar = m === 'tunai' ? (parseFloat(inB.value) || 0) : h.total;
           if (bayar < h.total) { var k = $('#kembali', f); k.classList.remove('goyang'); void k.offsetWidth; k.classList.add('goyang'); return toast('Uang diterima masih kurang'); }
+          if (h.adaRetur) {
+            var tombolSelesai = $('#btnSelesai', f);
+            tombolSelesai.disabled = true;
+            if (!window.KPGApi || typeof KPGApi.call !== 'function') {
+              tombolSelesai.disabled = false;
+              return toast('Pemeriksaan server tidak tersedia. Muat ulang aplikasi saat online.');
+            }
+            KPGApi.call('ping', {}).then(function (status) {
+              if (!status || status.ok !== true) throw new Error('Server belum mengonfirmasi koneksi.');
+              tutupDialog();
+              selesaikan(m, bayar);
+            }).catch(function (err) {
+              tombolSelesai.disabled = false;
+              toast('Tukar/Retur dibatalkan: server belum dapat dihubungi. Periksa internet lalu coba lagi.');
+            });
+            return;
+          }
           selesaikan(m, bayar);
         };
         upd();
