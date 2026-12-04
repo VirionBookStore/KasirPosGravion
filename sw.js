@@ -1,13 +1,13 @@
-/* Service worker KasirPosGravion v1.2.7.
+/* Service worker KasirPosGravion v1.2.8.
 - Cache hanya aset same-origin. Request GAS/JSONP tidak pernah disimpan,
 - karena URL callback berubah pada setiap permintaan.
  */
-var CACHE = 'kasir-umkm-v50';
+var CACHE = 'kasir-umkm-v51';
 var BERKAS = [
   './',
   './index.html',
   './style.css?v=branch-instant-ui-6',
-  './app.js?v=laporan-periode-cabang-3',
+  './app.js?v=laporan-rincian-barang-supplier-1',
   './storage.js',
   './api.js?v=1.2.5-user',
   './manifest.webmanifest',
