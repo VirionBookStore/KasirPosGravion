@@ -2674,7 +2674,9 @@ sel.value = cabangTransaksiAktif || '';
     };
 
     $('#segLaporan').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; modeLap = b.dataset.mode; $$('#segLaporan button').forEach(function (x) { x.classList.toggle('aktif', x === b); }); renderLaporan(); };
-    $('#tglLaporanDari').onchange = renderLaporan;\n    $('#tglLaporanSampai').onchange = renderLaporan;\n    $('#cabangLaporan').onchange = renderLaporan;
+    $('#tglLaporanDari').onchange = renderLaporan;
+    $('#tglLaporanSampai').onchange = renderLaporan;
+    $('#cabangLaporan').onchange = renderLaporan;
 
     var formUserOwner=$('#formUserOwner');
     if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
