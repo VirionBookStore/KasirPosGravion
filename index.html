@@ -35,6 +35,44 @@
   </style>
 </head>
 <body>
+<div id="bootError" role="alert" style="display:none;position:fixed;z-index:999999;inset:12px 12px auto;padding:16px;border:2px solid #b45309;border-radius:12px;background:#fff7ed;color:#7c2d12;font:14px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 8px 30px #0003">
+  <b>Aplikasi gagal dimuat</b>
+  <div id="bootErrorText" style="margin-top:6px"></div>
+  <div style="margin-top:8px;font-size:12px">Muat ulang halaman. Jika pesan ini tetap muncul, kirim tangkapan layar kepada pengelola.</div>
+</div>
+<script>
+(function () {
+  var selesai = false;
+  function tampil(pesan) {
+    var box = document.getElementById('bootError');
+    var isi = document.getElementById('bootErrorText');
+    if (!box || !isi) return;
+    selesai = true;
+    isi.textContent = String(pesan || 'Kesalahan tidak diketahui').slice(0, 1200);
+    box.style.display = 'block';
+  }
+  window.addEventListener('error', function (e) {
+    var target = e.target;
+    if (target && target !== window) {
+      tampil('Gagal memuat berkas: ' + (target.src || target.href || target.tagName));
+    } else {
+      tampil((e.message || 'JavaScript error') + (e.filename ? '\\n' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    tampil('Proses aplikasi gagal: ' + (r && r.stack ? r.stack : r && r.message ? r.message : r));
+  });
+  window.setTimeout(function () {
+    if (selesai) return;
+    var login = document.getElementById('layarMasuk');
+    var app = document.querySelector('.app');
+    if ((!login || login.hidden) && (!app || app.hidden || getComputedStyle(app).display === 'none')) {
+      tampil('Aplikasi belum berhasil menampilkan halaman login. Periksa koneksi dan pemuatan JavaScript. Waktu tunggu: 15 detik.');
+    }
+  }, 15000);
+})();
+</script>
 
 <!-- Layar masuk -->
 <section id="layarMasuk" class="masuk" hidden>
@@ -259,6 +297,6 @@
 <script src="storage.js"></script>
   <script src="api.js?v=1.2.5-user"></script>
   <script src="tema.js"></script>
-  <script src="app.js?v=laporan-periode-cabang-1"></script>
+  <script src="app.js?v=laporan-periode-cabang-2-debug"></script>
 </body>
 </html>
