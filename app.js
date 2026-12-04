@@ -2294,8 +2294,11 @@ sel.value = cabangTransaksiAktif || '';
     var grup = {};
     list.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
-      var brutoTrx = items.reduce(function (s, it) {
-        return s + Math.max(0, (Number(it.qty) || 0) * (Number(it.harga) || 0) - (Number(it.diskon_item) || 0));
+      // Diskon transaksi dialokasikan hanya ke nilai penjualan positif.
+      var dasarJual = items.reduce(function (s, it) {
+        var qty = Number(it.qty) || 0, harga = Number(it.harga) || 0;
+        if (qty <= 0) return s;
+        return s + Math.max(0, qty * harga - (Number(it.diskon_item) || 0));
       }, 0);
       items.forEach(function (it) {
         var pid = String(it.pid || it.id_barang || '');
@@ -2304,9 +2307,13 @@ sel.value = cabangTransaksiAktif || '';
         var idSupplier = String(it.id_supplier || master.id_supplier || '').trim();
         var qty = Number(it.qty) || 0;
         var harga = Number(it.harga) || 0;
-        var bruto = Math.max(0, qty * harga - (Number(it.diskon_item) || 0));
-        var diskonTrx = brutoTrx > 0 ? (Number(trx.diskon) || 0) * bruto / brutoTrx : 0;
-        var nilai = Math.max(0, bruto - diskonTrx);
+        // Qty negatif adalah barang retur/tukar: nilainya harus mengurangi omzet.
+        var bruto = qty * harga;
+        var diskonItem = qty > 0 ? Math.min(Math.max(0, bruto), Math.max(0, Number(it.diskon_item) || 0)) : 0;
+        var nilaiSebelumDiskonTrx = bruto - diskonItem;
+        var diskonTrx = (qty > 0 && dasarJual > 0)
+          ? (Number(trx.diskon) || 0) * nilaiSebelumDiskonTrx / dasarJual : 0;
+        var nilai = nilaiSebelumDiskonTrx - diskonTrx;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grup[key]) grup[key] = jenis === 'supplier'
           ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, transaksi: 0 }
