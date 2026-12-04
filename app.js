@@ -1362,6 +1362,10 @@ sel.value = cabangTransaksiAktif || '';
 
   function selesaikan(metode, bayar) {
     var h = hitung(), w = new Date();
+    // Tukar/retur wajib online agar otorisasi Owner dan validasi server diproses saat checkout.
+    if (h.adaRetur && !navigator.onLine) {
+      return toast('Transaksi Tukar/Retur hanya dapat diselesaikan saat online. Hubungkan internet, lalu coba lagi.');
+    }
     if (pengguna && pengguna.peran === 'owner' && !cabangTransaksiAktif) return toast('Pilih cabang sebelum menyelesaikan transaksi.');
     if (h.adaRetur && !h.syaratTukarTerpenuhi) {
       return toast('Transaksi retur tukar wajib disertai barang pengganti senilai minimal ' + rp(h.totalRetur) + '.');
