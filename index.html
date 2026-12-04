@@ -149,7 +149,7 @@
           <button data-mode="bulan">Bulanan</button>
         </div>
       </header>
-      <input type="date" id="tglLaporan" class="cari-lebar" aria-label="Tanggal laporan">
+      <div class="aksi" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px"><label style="flex:1;min-width:130px"><small class="redup">Dari tanggal</small><input type="date" id="tglLaporanDari" class="cari-lebar" aria-label="Dari tanggal laporan"></label><label style="flex:1;min-width:130px"><small class="redup">Sampai tanggal</small><input type="date" id="tglLaporanSampai" class="cari-lebar" aria-label="Sampai tanggal laporan"></label><label style="flex:1;min-width:150px"><small class="redup">Cabang</small><select id="cabangLaporan" class="cari-lebar" aria-label="Filter cabang laporan"><option value="SEMUA">Semua cabang</option></select></label></div>
       <div class="kartu-angka" id="kartuAngka"></div>
       <div class="dua-kolom">
         <div class="panel"><h3 id="judulGrafik">Penjualan per jam</h3><div id="grafik" class="grafik"></div></div>
@@ -259,6 +259,6 @@
 <script src="storage.js"></script>
   <script src="api.js?v=1.2.5-user"></script>
   <script src="tema.js"></script>
-  <script src="app.js?v=cleanter-receipt-legacy-layout-6"></script>
+  <script src="app.js?v=laporan-periode-cabang-1"></script>
 </body>
 </html>
