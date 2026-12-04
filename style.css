@@ -849,3 +849,35 @@ html.mode-pilih [data-pilih-hover]{outline:2px solid #f43f5e!important;outline-o
   #hal-laporan .laporan-grafik-scroll .grafik{min-width:520px}
   #hal-laporan #rincianLaporan table{min-width:620px}
 }
+
+
+/* Rincian laporan: supplier tampil satu layar, tabel barang tetap dapat digeser sendiri */
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas{
+  overflow:visible;
+  width:100%;
+  max-width:100%;
+}
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas table{
+  width:100%;
+  min-width:0;
+  table-layout:fixed;
+  font-size:clamp(10px,2.7vw,14px);
+}
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas th,
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas td{
+  padding:8px 4px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-align:right;
+}
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas th:first-child,
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas td:first-child{
+  text-align:left;
+  width:22%;
+}
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas th:nth-child(2),
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas td:nth-child(2){width:10%}
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas th:nth-child(n+3),
+#hal-laporan #rincianLaporan .tabel-supplier-ringkas td:nth-child(n+3){width:22.6%}
+#hal-laporan #rincianLaporan .tabel-barang-scroll{overflow-x:auto}
+#hal-laporan #rincianLaporan .tabel-barang-scroll table{min-width:700px}
