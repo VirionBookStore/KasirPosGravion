@@ -2302,32 +2302,29 @@ sel.value = cabangTransaksiAktif || '';
         var idSupplier = String(it.id_supplier || master.id_supplier || '').trim();
         var qty = Number(it.qty) || 0;
         var harga = Number(it.harga) || 0;
-        // Retur/tukar (qty negatif) mengurangi qty dan omzet; diskon item hanya untuk penjualan.
-        var nilai = qty * harga;
-        if (qty > 0) nilai -= Math.min(Math.max(0, nilai), Math.max(0, Number(it.diskon_item) || 0));
+        var bruto = qty * harga;
+        var diskonItem = qty > 0 ? Math.min(Math.max(0, bruto), Math.max(0, Number(it.diskon_item) || 0)) : 0;
+        var nilai = bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
-          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0 }
-          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0 };
+          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, potongan: 0 }
+          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0, potongan: 0 };
         grupTrx[key].qty += qty;
         grupTrx[key].omzet += nilai;
+        grupTrx[key].potongan += diskonItem;
       });
-      // Diskon transaksi dibagi ke kelompok yang benar-benar masih memiliki nilai penjualan bersih.
-      var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) {
-        return s + Math.max(0, grupTrx[k].omzet);
-      }, 0);
+      var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) { return s + Math.max(0, grupTrx[k].omzet); }, 0);
       Object.keys(grupTrx).forEach(function (key) {
         var x = grupTrx[key];
-        var diskon = dasarDiskon > 0 && x.omzet > 0
-          ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
+        var diskonTrx = dasarDiskon > 0 && x.omzet > 0 ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
         if (!grupTotal[key]) {
-          // Mulai dari nol agar transaksi pertama tidak terhitung dua kali.
           grupTotal[key] = jenis === 'supplier'
-            ? { id: x.id, nama: x.nama, qty: 0, omzet: 0, transaksi: 0 }
-            : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, omzet: 0, transaksi: 0 };
+            ? { id: x.id, nama: x.nama, qty: 0, omzet: 0, potongan: 0, transaksi: 0 }
+            : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, omzet: 0, potongan: 0, transaksi: 0 };
         }
         grupTotal[key].qty += x.qty;
-        grupTotal[key].omzet += x.omzet - diskon;
+        grupTotal[key].potongan += x.potongan + diskonTrx;
+        grupTotal[key].omzet += x.omzet - diskonTrx;
         if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
       });
     });
@@ -2386,17 +2383,17 @@ sel.value = cabangTransaksiAktif || '';
     var rincian = rincianPenjualanLaporan(list, jenisRincian);
     laporanRowsExport = rincian.map(function (x) {
       return jenisRincian === 'supplier'
-        ? { 'ID Supplier': x.id, 'Supplier': x.nama, 'Qty Terjual': x.qty, 'Total Penjualan': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi }
-        : { 'ID Barang': x.id, 'Kode Barang': x.kode, 'Nama Barang': x.nama, 'Supplier': x.supplier, 'Qty Terjual': x.qty, 'Total Penjualan': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi };
+        ? { 'ID Supplier': x.id, 'Supplier': x.nama, 'Qty Terjual': x.qty, 'Potongan / Diskon': Math.round(x.potongan), 'Total Penjualan Bersih': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi }
+        : { 'ID Barang': x.id, 'Kode Barang': x.kode, 'Nama Barang': x.nama, 'Supplier': x.supplier, 'Qty Terjual': x.qty, 'Potongan / Diskon': Math.round(x.potongan), 'Total Penjualan Bersih': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi };
     });
     $('#rincianLaporan').innerHTML = rincian.length
       ? '<div class="tabel-bungkus"><table><thead><tr>' + (jenisRincian === 'supplier'
-          ? '<th>Supplier</th><th>Qty terjual</th><th>Total penjualan</th>'
-          : '<th>Nama barang</th><th>Supplier</th><th>Qty terjual</th><th>Total penjualan</th>') +
+          ? '<th>Supplier</th><th>Qty terjual</th><th>Potongan / Disc</th><th>Total penjualan</th>'
+          : '<th>Nama barang</th><th>Supplier</th><th>Qty terjual</th><th>Potongan / Disc</th><th>Total penjualan</th>') +
         '</tr></thead><tbody>' + rincian.map(function (x) {
           return jenisRincian === 'supplier'
-            ? '<tr><td>' + esc(x.nama) + '</td><td>' + x.qty + '</td><td>' + rp(x.omzet) + '</td></tr>'
-            : '<tr><td>' + esc(x.nama) + '</td><td>' + esc(x.supplier) + '</td><td>' + x.qty + '</td><td>' + rp(x.omzet) + '</td></tr>';
+            ? '<tr><td>' + esc(x.nama) + '</td><td>' + x.qty + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>'
+            : '<tr><td>' + esc(x.nama) + '</td><td>' + esc(x.supplier) + '</td><td>' + x.qty + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>';
         }).join('') + '</tbody></table></div>'
       : '<p class="redup kecil">Belum ada penjualan pada filter ini.</p>';
 
