@@ -2320,7 +2320,12 @@ sel.value = cabangTransaksiAktif || '';
         var x = grupTrx[key];
         var diskon = dasarDiskon > 0 && x.omzet > 0
           ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
-        if (!grupTotal[key]) grupTotal[key] = Object.assign({}, x, { transaksi: 0 });
+        if (!grupTotal[key]) {
+          // Mulai dari nol agar transaksi pertama tidak terhitung dua kali.
+          grupTotal[key] = jenis === 'supplier'
+            ? { id: x.id, nama: x.nama, qty: 0, omzet: 0, transaksi: 0 }
+            : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, omzet: 0, transaksi: 0 };
+        }
         grupTotal[key].qty += x.qty;
         grupTotal[key].omzet += x.omzet - diskon;
         if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
