@@ -2288,6 +2288,36 @@ sel.value = cabangTransaksiAktif || '';
       sel.disabled = false;
     }
   }
+  var laporanRowsExport = [];
+  var laporanNamaKolom = [];
+  function rincianPenjualanLaporan(list, jenis) {
+    var grup = {};
+    list.forEach(function (trx) {
+      var items = Array.isArray(trx.items) ? trx.items : [];
+      var brutoTrx = items.reduce(function (s, it) {
+        return s + Math.max(0, (Number(it.qty) || 0) * (Number(it.harga) || 0) - (Number(it.diskon_item) || 0));
+      }, 0);
+      items.forEach(function (it) {
+        var pid = String(it.pid || it.id_barang || '');
+        var master = (D.produk || []).find(function (p) { return String(p.id) === pid; }) || {};
+        var supplier = String(it.nama_supplier || master.nama_supplier || '').trim() || 'Tanpa supplier';
+        var idSupplier = String(it.id_supplier || master.id_supplier || '').trim();
+        var qty = Number(it.qty) || 0;
+        var harga = Number(it.harga) || 0;
+        var bruto = Math.max(0, qty * harga - (Number(it.diskon_item) || 0));
+        var diskonTrx = brutoTrx > 0 ? (Number(trx.diskon) || 0) * bruto / brutoTrx : 0;
+        var nilai = Math.max(0, bruto - diskonTrx);
+        var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
+        if (!grup[key]) grup[key] = jenis === 'supplier'
+          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, transaksi: 0 }
+          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0, transaksi: 0 };
+        grup[key].qty += qty;
+        grup[key].omzet += nilai;
+        grup[key].transaksi += 1;
+      });
+    });
+    return Object.keys(grup).map(function (k) { return grup[k]; }).sort(function (a,b) { return b.omzet-a.omzet; });
+  }
   function renderLaporan() {
     var awal = $('#tglLaporanDari'), akhir = $('#tglLaporanSampai'), cabang = $('#cabangLaporan');
     var hariIni = tglKey(new Date());
@@ -2337,7 +2367,24 @@ sel.value = cabangTransaksiAktif || '';
       var lbl = modeLap === 'bulan' && i % 5 !== 0 && i !== batang.length - 1 ? '&nbsp;' : b.l;
       return '<div class="kol" title="' + esc(String(b.l)) + ': ' + rp(b.v) + '"><div class="batang' + (b.v ? '' : ' nol') + '" style="height:' + (b.v / maks * 100) + '%"></div><small>' + lbl + '</small></div>';
     }).join('');
-    $('#terlaris').innerHTML = r.top.slice(0, 7).map(function (p) { return '<li><span>' + esc(p.nama) + '</span><b>' + p.qty + '×</b></li>'; }).join('') || '<li style="display:block" class="redup">Belum ada penjualan.</li>';
+    var jenisRincian = $('#jenisRincianLaporan') ? $('#jenisRincianLaporan').value : 'barang';
+    var rincian = rincianPenjualanLaporan(list, jenisRincian);
+    laporanRowsExport = rincian.map(function (x) {
+      return jenisRincian === 'supplier'
+        ? { 'ID Supplier': x.id, 'Supplier': x.nama, 'Qty Terjual': x.qty, 'Total Penjualan': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi }
+        : { 'ID Barang': x.id, 'Kode Barang': x.kode, 'Nama Barang': x.nama, 'Supplier': x.supplier, 'Qty Terjual': x.qty, 'Total Penjualan': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi };
+    });
+    $('#rincianLaporan').innerHTML = rincian.length
+      ? '<div class="tabel-bungkus"><table><thead><tr>' + (jenisRincian === 'supplier'
+          ? '<th>Supplier</th><th>Qty terjual</th><th>Total penjualan</th>'
+          : '<th>Nama barang</th><th>Supplier</th><th>Qty terjual</th><th>Total penjualan</th>') +
+        '</tr></thead><tbody>' + rincian.map(function (x) {
+          return jenisRincian === 'supplier'
+            ? '<tr><td>' + esc(x.nama) + '</td><td>' + x.qty + '</td><td>' + rp(x.omzet) + '</td></tr>'
+            : '<tr><td>' + esc(x.nama) + '</td><td>' + esc(x.supplier) + '</td><td>' + x.qty + '</td><td>' + rp(x.omzet) + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<p class="redup kecil">Belum ada penjualan pada filter ini.</p>';
+
     $('#metodeRingkas').innerHTML = ['tunai', 'qris', 'transfer'].map(function (m) { return '<div><small class="redup">' + m.toUpperCase() + '</small><b>' + rp(r.metode[m]) + '</b></div>'; }).join('');
   }
 
@@ -2677,6 +2724,15 @@ sel.value = cabangTransaksiAktif || '';
     $('#tglLaporanDari').onchange = renderLaporan;
     $('#tglLaporanSampai').onchange = renderLaporan;
     $('#cabangLaporan').onchange = renderLaporan;
+    if ($('#jenisRincianLaporan')) $('#jenisRincianLaporan').onchange = renderLaporan;
+    if ($('#btnExportRincianLaporan')) $('#btnExportRincianLaporan').onclick = function () {
+      if (!laporanRowsExport.length) return toast('Tidak ada data penjualan untuk diekspor.');
+      if (typeof XLSX === 'undefined') return toast('Library Excel belum termuat.');
+      var wb = XLSX.utils.book_new();
+      var ws = XLSX.utils.json_to_sheet(laporanRowsExport);
+      XLSX.utils.book_append_sheet(wb, ws, $('#jenisRincianLaporan').value === 'supplier' ? 'Per Supplier' : 'Per Barang');
+      XLSX.writeFile(wb, 'laporan-penjualan-' + $('#jenisRincianLaporan').value + '-' + $('#tglLaporanDari').value + '-sd-' + $('#tglLaporanSampai').value + '.xlsx');
+    };
 
     var formUserOwner=$('#formUserOwner');
     if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
