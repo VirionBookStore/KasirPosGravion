@@ -2294,7 +2294,7 @@ sel.value = cabangTransaksiAktif || '';
   }
   var laporanRowsExport = [];
   var laporanNamaKolom = [];
-  function rincianPenjualanLaporan(list, jenis) {
+  function rincianPenjualanLaporan(list, jenis, filterSupplier) {
     var grupTotal = {};
     list.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
@@ -2307,34 +2307,32 @@ sel.value = cabangTransaksiAktif || '';
         var qty = Number(it.qty) || 0;
         var harga = Number(it.harga) || 0;
         var bruto = qty * harga;
-        // Detail_Transaksi menyimpan nilai akhir baris pada kolom subtotal.
-        // Gunakan nilai itu sebagai sumber utama agar diskon_item yang dikirim GAS
-        // tidak hilang/berbeda nama; fallback ke diskon_item untuk transaksi lokal lama.
         var subtotalDetail = Number(it.subtotal);
         var adaSubtotalDetail = it.subtotal !== null && it.subtotal !== undefined && Number.isFinite(subtotalDetail);
         var diskonTercatat = Math.max(0, Number(it.diskon_item) || 0);
         var diskonItem = qty > 0
           ? Math.min(Math.max(0, bruto), adaSubtotalDetail ? Math.max(0, bruto - subtotalDetail) : diskonTercatat)
           : 0;
-        var nilai = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
+        var nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
+        if (jenis === 'barang' && filterSupplier && idSupplier !== filterSupplier) return;
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
-          ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, potongan: 0 }
-          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: supplier, qty: 0, omzet: 0, potongan: 0 };
+          ? { id: idSupplier, nama: supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0 }
+          : { id: pid, kode: String(master.kode_barang || ''), nama: String(it.nama || master.nama || 'Produk'), supplier: idSupplier || '—', qty: 0, bruto: 0, omzet: 0, potongan: 0 };
         grupTrx[key].qty += qty;
-        grupTrx[key].omzet += nilai;
+        grupTrx[key].bruto += bruto;
+        grupTrx[key].omzet += nettoItem;
         grupTrx[key].potongan += diskonItem;
       });
       var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) { return s + Math.max(0, grupTrx[k].omzet); }, 0);
       Object.keys(grupTrx).forEach(function (key) {
         var x = grupTrx[key];
         var diskonTrx = dasarDiskon > 0 && x.omzet > 0 ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
-        if (!grupTotal[key]) {
-          grupTotal[key] = jenis === 'supplier'
-            ? { id: x.id, nama: x.nama, qty: 0, omzet: 0, potongan: 0, transaksi: 0 }
-            : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, omzet: 0, potongan: 0, transaksi: 0 };
-        }
+        if (!grupTotal[key]) grupTotal[key] = jenis === 'supplier'
+          ? { id: x.id, nama: x.nama, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 }
+          : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 };
         grupTotal[key].qty += x.qty;
+        grupTotal[key].bruto += x.bruto;
         grupTotal[key].potongan += x.potongan + diskonTrx;
         grupTotal[key].omzet += x.omzet - diskonTrx;
         if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
@@ -2342,6 +2340,7 @@ sel.value = cabangTransaksiAktif || '';
     });
     return Object.keys(grupTotal).map(function (k) { return grupTotal[k]; }).sort(function (a,b) { return b.omzet-a.omzet; });
   }
+
   function renderLaporan() {
     var awal = $('#tglLaporanDari'), akhir = $('#tglLaporanSampai'), cabang = $('#cabangLaporan');
     var hariIni = tglKey(new Date());
@@ -2392,22 +2391,35 @@ sel.value = cabangTransaksiAktif || '';
       return '<div class="kol" title="' + esc(String(b.l)) + ': ' + rp(b.v) + '"><div class="batang' + (b.v ? '' : ' nol') + '" style="height:' + (b.v / maks * 100) + '%"></div><small>' + lbl + '</small></div>';
     }).join('');
     var jenisRincian = $('#jenisRincianLaporan') ? $('#jenisRincianLaporan').value : 'barang';
-    var rincian = rincianPenjualanLaporan(list, jenisRincian);
+    var filterSupplierEl = $('#filterSupplierRincian');
+    var filterSupplier = jenisRincian === 'barang' && filterSupplierEl ? filterSupplierEl.value : '';
+    if (filterSupplierEl) {
+      filterSupplierEl.parentElement.style.display = jenisRincian === 'barang' ? '' : 'none';
+      var pilihanSupplier = Array.isArray(D.supplier) ? D.supplier : [];
+      var opsiSupplier = '<option value="">Semua supplier</option>' + pilihanSupplier.map(function(s) {
+        var id = String(s.id_supplier || '').trim();
+        return id ? '<option value="' + esc(id) + '">' + esc(id) + '</option>' : '';
+      }).join('');
+      if (filterSupplierEl.innerHTML !== opsiSupplier) filterSupplierEl.innerHTML = opsiSupplier;
+      filterSupplierEl.value = filterSupplier;
+    }
+    var rincian = rincianPenjualanLaporan(list, jenisRincian, filterSupplier);
     laporanRowsExport = rincian.map(function (x) {
       return jenisRincian === 'supplier'
-        ? { 'ID Supplier': x.id, 'Supplier': x.nama, 'Qty Terjual': x.qty, 'Potongan / Diskon': Math.round(x.potongan), 'Total Penjualan Bersih': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi }
-        : { 'ID Barang': x.id, 'Kode Barang': x.kode, 'Nama Barang': x.nama, 'Supplier': x.supplier, 'Qty Terjual': x.qty, 'Potongan / Diskon': Math.round(x.potongan), 'Total Penjualan Bersih': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi };
+        ? { 'Kode Supplier': x.id || x.nama, 'Nama Supplier': x.nama, 'Qty Terjual': x.qty, 'Brutto': Math.round(x.bruto), 'Disc': Math.round(x.potongan), 'Netto': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi }
+        : { 'ID Barang': x.id, 'Kode Barang': x.kode, 'Nama Barang': x.nama, 'Kode Supplier': x.supplier, 'Qty Terjual': x.qty, 'Brutto': Math.round(x.bruto), 'Disc': Math.round(x.potongan), 'Netto': Math.round(x.omzet), 'Jumlah Baris Transaksi': x.transaksi };
     });
     $('#rincianLaporan').innerHTML = rincian.length
-      ? '<div class="tabel-bungkus"><table><thead><tr>' + (jenisRincian === 'supplier'
-          ? '<th>Supplier</th><th>Qty terjual</th><th>Potongan / Disc</th><th>Total penjualan</th>'
-          : '<th>Nama barang</th><th>Supplier</th><th>Qty terjual</th><th>Potongan / Disc</th><th>Total penjualan</th>') +
+      ? '<div class="tabel-bungkus ' + (jenisRincian === 'supplier' ? 'tabel-supplier-ringkas' : 'tabel-barang-scroll') + '"><table><thead><tr>' + (jenisRincian === 'supplier'
+          ? '<th>Supplier</th><th>Qty</th><th>Brutto</th><th>Disc</th><th>Netto</th>'
+          : '<th>Nama barang</th><th>Supplier</th><th>Qty</th><th>Brutto</th><th>Disc</th><th>Netto</th>') +
         '</tr></thead><tbody>' + rincian.map(function (x) {
           return jenisRincian === 'supplier'
-            ? '<tr><td>' + esc(x.nama) + '</td><td>' + x.qty + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>'
-            : '<tr><td>' + esc(x.nama) + '</td><td>' + esc(x.supplier) + '</td><td>' + x.qty + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>';
+            ? '<tr><td>' + esc(x.id || x.nama) + '</td><td>' + x.qty + '</td><td>' + rp(x.bruto) + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>'
+            : '<tr><td>' + esc(x.nama) + '</td><td>' + esc(x.supplier) + '</td><td>' + x.qty + '</td><td>' + rp(x.bruto) + '</td><td>' + rp(x.potongan) + '</td><td>' + rp(x.omzet) + '</td></tr>';
         }).join('') + '</tbody></table></div>'
       : '<p class="redup kecil">Belum ada penjualan pada filter ini.</p>';
+
 
     $('#metodeRingkas').innerHTML = ['tunai', 'qris', 'transfer'].map(function (m) { return '<div><small class="redup">' + m.toUpperCase() + '</small><b>' + rp(r.metode[m]) + '</b></div>'; }).join('');
   }
@@ -2749,6 +2761,7 @@ sel.value = cabangTransaksiAktif || '';
     $('#tglLaporanSampai').onchange = renderLaporan;
     $('#cabangLaporan').onchange = renderLaporan;
     if ($('#jenisRincianLaporan')) $('#jenisRincianLaporan').onchange = renderLaporan;
+    if ($('#filterSupplierRincian')) $('#filterSupplierRincian').onchange = renderLaporan;
     if ($('#btnExportRincianLaporan')) $('#btnExportRincianLaporan').onclick = function () {
       if (!laporanRowsExport.length) return toast('Tidak ada data penjualan untuk diekspor.');
       if (typeof XLSX === 'undefined') return toast('Library Excel belum termuat.');
