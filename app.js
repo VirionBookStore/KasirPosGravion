@@ -2067,13 +2067,14 @@ sel.value = cabangTransaksiAktif || '';
               qty: Number(it.qty) || 1,
               harga: Number(it.harga) || 0,
               diskon_item: Number(it.diskon_item != null ? it.diskon_item : (it.diskon != null ? it.diskon : (it.potongan != null ? it.potongan : 0))) || 0,
+              subtotal: Number(it.subtotal != null ? it.subtotal : (it.total_item != null ? it.total_item : NaN)),
               id_supplier: String(it.id_supplier || ''),
               nama_supplier: String(it.nama_supplier || '')
             };
           }) : []
         };
         if (itemLama) {
-          if (itemLama.status !== mapped.status || itemLama.sync_status !== 'TERSINKRON' || (!itemLama.items.length && mapped.items.length)) {
+          if (itemLama.status !== mapped.status || itemLama.sync_status !== 'TERSINKRON' || (!itemLama.items.length && mapped.items.length) || JSON.stringify(itemLama.items) !== JSON.stringify(mapped.items)) {
             Object.assign(itemLama, mapped);
             berubah = true;
           }
@@ -2306,8 +2307,16 @@ sel.value = cabangTransaksiAktif || '';
         var qty = Number(it.qty) || 0;
         var harga = Number(it.harga) || 0;
         var bruto = qty * harga;
-        var diskonItem = qty > 0 ? Math.min(Math.max(0, bruto), Math.max(0, Number(it.diskon_item) || 0)) : 0;
-        var nilai = bruto - diskonItem;
+        // Detail_Transaksi menyimpan nilai akhir baris pada kolom subtotal.
+        // Gunakan nilai itu sebagai sumber utama agar diskon_item yang dikirim GAS
+        // tidak hilang/berbeda nama; fallback ke diskon_item untuk transaksi lokal lama.
+        var subtotalDetail = Number(it.subtotal);
+        var adaSubtotalDetail = it.subtotal !== null && it.subtotal !== undefined && Number.isFinite(subtotalDetail);
+        var diskonTercatat = Math.max(0, Number(it.diskon_item) || 0);
+        var diskonItem = qty > 0
+          ? Math.min(Math.max(0, bruto), adaSubtotalDetail ? Math.max(0, bruto - subtotalDetail) : diskonTercatat)
+          : 0;
+        var nilai = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
           ? { id: idSupplier, nama: supplier, qty: 0, omzet: 0, potongan: 0 }
