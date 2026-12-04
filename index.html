@@ -54,7 +54,15 @@
   window.addEventListener('error', function (e) {
     var target = e.target;
     if (target && target !== window) {
-      tampil('Gagal memuat berkas: ' + (target.src || target.href || target.tagName));
+      // Kegagalan aset eksternal (GAS/JSONP, foto Drive, font/CDN) adalah
+      // kondisi jaringan yang wajar saat offline; jangan tutupi aplikasi lokal.
+      var sumber = target.src || target.href || '';
+      var tag = String(target.tagName || '').toUpperCase();
+      var sameOrigin = false;
+      try { sameOrigin = !!sumber && new URL(sumber, location.href).origin === location.origin; } catch (err) {}
+      var asetInti = sameOrigin && (tag === 'SCRIPT' || (tag === 'LINK' && /stylesheet/i.test(target.rel || '')));
+      if (!asetInti) return;
+      tampil('Gagal memuat berkas inti: ' + sumber);
     } else {
       tampil((e.message || 'JavaScript error') + (e.filename ? '\\n' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
     }
