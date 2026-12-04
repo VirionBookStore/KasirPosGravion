@@ -2340,7 +2340,18 @@ sel.value = cabangTransaksiAktif || '';
         if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
       });
     });
-    return Object.keys(grupTotal).map(function (k) { return grupTotal[k]; }).sort(function (a,b) { return b.omzet-a.omzet; });
+    return Object.keys(grupTotal).map(function (k) {
+      var x = grupTotal[k];
+      // Jika qty penjualan dan retur saling meniadakan, jangan sisakan nilai diskon
+      // transaksi asal sebagai brutto/netto negatif pada laporan barang.
+      if (Math.abs(Number(x.qty) || 0) < 0.000001) {
+        x.qty = 0;
+        x.bruto = 0;
+        x.potongan = 0;
+        x.omzet = 0;
+      }
+      return x;
+    }).sort(function (a,b) { return b.omzet-a.omzet; });
   }
 
   function renderLaporan() {
