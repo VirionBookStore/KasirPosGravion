@@ -1448,108 +1448,41 @@ sel.value = cabangTransaksiAktif || '';
     renderPOS();
   }
 
-  // ---------- Cetak struk Bluetooth via Cleanter (ESC/POS) ----------
-  async function cetak(trx) {
-    var BRIDGE = 'http://localhost:9100';
-    var t = D.toko || {};
-    var content = [];
-
-    function txt(text, opts) {
-      content.push(Object.assign({ type: 'text', text: String(text == null ? '' : text) }, opts || {}));
-    }
-    function row(left, right, bold) {
-      // Meniru format struk pembanding: label di kiri, nominal di kanan, satu baris.
-      var l = String(left == null ? '' : left);
-      var r = String(right == null ? '' : right);
-      var columns = 42;
-      var maxLeft = Math.max(1, columns - r.length - 1);
-      if (l.length > maxLeft) l = l.slice(0, maxLeft);
-      txt(l + ' '.repeat(Math.max(1, columns - l.length - r.length)) + r, { bold: !!bold });
-    }
-    function garis() { content.push({ type: 'divider' }); }
-
-    // Logo dibuat lebih kecil agar tidak mendominasi bagian kepala struk.
-    if (KONFIG.logo) {
-      try {
-        var logoRes = await fetch(KONFIG.logo, { cache: 'force-cache' });
-        if (logoRes.ok) {
-          var logoBitmap = await createImageBitmap(await logoRes.blob());
-          var logoScale = Math.min(1, 120 / logoBitmap.width);
-          var logoCanvas = document.createElement('canvas');
-          logoCanvas.width = Math.max(1, Math.round(logoBitmap.width * logoScale));
-          logoCanvas.height = Math.max(1, Math.round(logoBitmap.height * logoScale));
-          var logoCtx = logoCanvas.getContext('2d');
-          logoCtx.fillStyle = '#ffffff';
-          logoCtx.fillRect(0, 0, logoCanvas.width, logoCanvas.height);
-          logoCtx.drawImage(logoBitmap, 0, 0, logoCanvas.width, logoCanvas.height);
-          var logoBase64 = logoCanvas.toDataURL('image/png').split(',')[1];
-          if (logoBase64) content.push({ type: 'image', base64: logoBase64, align: 'center', dither: false });
-          if (logoBitmap.close) logoBitmap.close();
-        }
-      } catch (logoErr) {
-        console.warn('Logo struk tidak dapat dimuat:', logoErr);
-      }
-    }
-
-    // Header ringkas mengikuti struk pembanding dari aplikasi lama.
-    if (t.nama) txt(t.nama, { align: 'center', size: 'normal' });
-    if (t.alamat) txt(t.alamat, { align: 'center' });
-    if (t.telp) txt(t.telp, { align: 'center' });
-    garis();
-    txt('No: ' + (trx.id || '-'));
-    txt(fmtWaktu(trx.waktu));
-    txt('Kasir: ' + (trx.kasir || '-'));
-    garis();
-
-    (trx.items || []).forEach(function (i) {
+  // ---------- Cetak struk melalui dialog printer perangkat ----------
+  function pengaturanPrinter() {
+    var cfg = { lebar: '58' };
+    try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('kpg-printer-settings-v1') || '{}')); } catch (e) {}
+    if (['58','80','A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
+    return cfg;
+  }
+  function simpanPengaturanPrinter(cfg) {
+    try { localStorage.setItem('kpg-printer-settings-v1', JSON.stringify(cfg)); } catch (e) {}
+  }
+  function cetak(trx) {
+    // Buka jendela secara langsung dari klik pengguna agar tidak diblokir browser.
+    var win = window.open('', '_blank');
+    if (!win) return toast('Jendela cetak diblokir. Izinkan pop-up untuk aplikasi Kasir Gravion.');
+    var cfg = pengaturanPrinter(), lebar = cfg.lebar || '58';
+    var mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
+    var toko = D.toko || {};
+    function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+    function rpCetak(v) { return rp(Number(v) || 0); }
+    var rows = (trx.items || []).map(function(i) {
       var nama = String(i.nama || 'Barang') + (i.varian ? ' (' + i.varian + ')' : '');
       if (i.catatan) nama += ' - ' + i.catatan;
-      txt(nama);
       var bruto = Number(i.qty || 0) * Number(i.harga || 0);
-      row(String(i.qty || 0) + ' x ' + rp(i.harga), rp(bruto));
       var disc = Math.max(0, Number(i.diskon_item || 0));
-      if (disc) row('Diskon barang', '-' + rp(disc));
-    });
-
-    garis();
-    row('Subtotal', rp(trx.subtotal));
-    if (Number(trx.diskon || 0)) row('Diskon', '-' + rp(trx.diskon));
-    row('TOTAL', rp(trx.total), true);
-    var metodeLabel = String(trx.metode || '').toUpperCase();
-    row(metodeLabel, rp(trx.bayar));
-    if (trx.metode === 'tunai') row('Kembali', rp(trx.kembali));
-    garis();
-    txt(t.footer || 'Terima kasih sudah belanja!', { align: 'center' });
-    content.push({ type: 'feed', lines: 1 });
-
-    try {
-      var healthRes = await fetch(BRIDGE + '/health', { method: 'GET', cache: 'no-store' });
-      if (!healthRes.ok) throw new Error('Cleanter tidak merespons. Buka aplikasi Cleanter dan tekan Mulai.');
-      var health = await healthRes.json();
-      if (!health.printer || !health.printer.connected) {
-        var problem = health.printer && health.printer.problem;
-        throw new Error(problem === 'bluetooth_disabled' ? 'Bluetooth Android belum aktif.' :
-          problem === 'printer_not_connected' ? 'Pilih printer RPP02N sebagai printer default di Cleanter.' :
-          'Printer belum terhubung. Periksa Cleanter dan printer RPP02N.');
-      }
-      var printRes = await fetch(BRIDGE + '/print', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paperWidth: 80,
-          cut: true,
-          reference: String(trx.id || 'Transaksi Gravion'),
-          content: content
-        })
-      });
-      var result = await printRes.json().catch(function () { return {}; });
-      if (!printRes.ok) throw new Error(result.fix || result.detail || result.error || 'Gagal mengirim struk ke printer.');
-      toast('Struk berhasil dikirim ke printer Bluetooth.');
-    } catch (err) {
-      console.error('Cetak Bluetooth Cleanter:', err);
-      var msg = err && err.message ? err.message : 'Tidak dapat menghubungi Cleanter.';
-      toast('Cetak Bluetooth gagal: ' + msg);
-    }
+      return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bruto)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
+    }).join('');
+    var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Struk ' + htm(trx.id) + '</title><style>' +
+      '@page{size:' + (lebar === 'A4' ? 'A4' : 'auto') + ';margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#000;margin:0 auto;width:' + mm + ';max-width:100%;padding:0 1mm}.center{text-align:center}.bold{font-weight:700}.line{border-top:1px dashed #000;margin:7px 0}.baris{display:flex;justify-content:space-between;gap:6px}.nama{font-weight:600;overflow-wrap:anywhere}.item{margin:5px 0}.total{font-size:15px;font-weight:700}.foot{margin-top:8px;text-align:center;overflow-wrap:anywhere}@media print{body{width:' + mm + ';max-width:100%}}</style></head><body>' +
+      '<header class="center">' + (toko.nama ? '<div class="bold">' + htm(toko.nama) + '</div>' : '') + (toko.alamat ? '<div>' + htm(toko.alamat) + '</div>' : '') + (toko.telp ? '<div>' + htm(toko.telp) + '</div>' : '') + '</header><div class="line"></div>' +
+      '<div>No: ' + htm(trx.id) + '</div><div>' + htm(fmtWaktu(trx.waktu)) + '</div><div>Kasir: ' + htm(trx.kasir || '-') + '</div><div class="line"></div>' + rows + '<div class="line"></div>' +
+      '<div class="baris"><span>Subtotal</span><span>' + htm(rpCetak(trx.subtotal)) + '</span></div>' + (Number(trx.diskon || 0) ? '<div class="baris"><span>Diskon</span><span>-' + htm(rpCetak(trx.diskon)) + '</span></div>' : '') +
+      '<div class="baris total"><span>TOTAL</span><span>' + htm(rpCetak(trx.total)) + '</span></div><div class="baris"><span>' + htm(String(trx.metode || '').toUpperCase()) + '</span><span>' + htm(rpCetak(trx.bayar)) + '</span></div>' + (trx.metode === 'tunai' ? '<div class="baris"><span>Kembali</span><span>' + htm(rpCetak(trx.kembali)) + '</span></div>' : '') +
+      '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\/script></body></html>';
+    win.document.open(); win.document.write(html); win.document.close();
+    toast('Pilih printer dan ukuran kertas pada dialog cetak perangkat.');
   }
   // ---------- Kelola produk (server GAS, per cabang) ----------
   var cabangKatalogAktif = '';
@@ -2574,7 +2507,7 @@ sel.value = cabangTransaksiAktif || '';
       box.textContent = 'Daftar pengguna berhasil dimuat (' + userOwnerCache.length + ').';
     });
   }
-  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{var section=$('#hal-atur');if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
+  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var section=$('#hal-atur');if(section){var panel=$('#panelPrinterSettings');if(!panel){panel=document.createElement('div');panel.id='panelPrinterSettings';panel.className='panel';panel.innerHTML='<h3>Pengaturan Printer</h3><p class="redup kecil">Pilih ukuran kertas di sini. Saat mencetak, aplikasi akan membuka dialog cetak perangkat agar Anda dapat memilih printer yang terpasang (Bluetooth, Wi-Fi, USB, atau printer komputer).</p><label>Ukuran kertas<select id="pilihLebarPrinter" class="cari-lebar"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label><div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes dialog printer</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';var anchor=section.querySelector('.dua-kolom');if(anchor)anchor.parentNode.insertBefore(panel,anchor);else section.appendChild(panel);}var cfg=pengaturanPrinter(),sel=$('#pilihLebarPrinter');if(sel)sel.value=cfg.lebar||'58';var save=$('#btnSimpanPrinter');if(save)save.onclick=function(){var value=$('#pilihLebarPrinter').value;simpanPengaturanPrinter({lebar:value});$('#statusPrinter').textContent='Pengaturan ukuran kertas tersimpan di perangkat ini.';toast('Pengaturan printer disimpan.');};var test=$('#btnTesPrinter');if(test)test.onclick=function(){var w=window.open('','_blank');if(!w)return toast('Izinkan pop-up untuk membuka dialog cetak.');w.document.write('<!doctype html><html><body style="font:14px Arial;padding:20px"><h2>Tes Printer Gravion</h2><p>Jika dialog cetak muncul, pilih printer yang ingin digunakan.</p><p>Ukuran kertas: '+String(cfg.lebar)+' mm</p><script>window.onload=function(){setTimeout(function(){window.print()},200)};<\\/script></body></html>');w.document.close();};}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile'||el.id==='panelPrinterSettings')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
 
   function eksporProdukCSV() {
     var rows = [['nama', 'kategori', 'stok', 'varian']].concat(D.produk.map(function (p) { return [p.nama, p.kategori, p.stok, p.varian.map(function (v) { return v.nama + ':' + v.harga; }).join('|')]; }));
