@@ -2183,7 +2183,7 @@ sel.value = cabangTransaksiAktif || '';
       var cabangLabel = String(x.nama_cabang || '').trim() || String(x.id_cabang || '').trim() || 'Cabang tidak tercatat';
       var statusBadge = batal ? ' · <span style="color:#c0392b;font-weight:700">DIBATALKAN</span>' : (x.sync_status === 'MENUNGGU' ? ' · <span style="color:#b5651d">Menunggu sync</span>' : '');
       return '<div class="trx"' + (batal ? ' style="opacity:.68"' : '') + '><div><b>' + x.id + '</b>' + statusBadge +
-        '<div class="meta">' + fmtWaktu(x.waktu) + ' · ' + esc(x.kasir) + ' · ' + x.metode.toUpperCase() + ' · ' + x.items.reduce(function (s, i) { return s + i.qty; }, 0) + ' item</div><div class="meta">Cabang: ' + esc(cabangLabel) + '</div>' +
+        '<div class="meta">' + fmtWaktu(x.waktu) + ' · ' + esc(x.kasir) + ' · ' + x.metode.toUpperCase() + ' · ' + (Array.isArray(x.items) ? x.items.length : 0) + ' item</div><div class="meta">Cabang: ' + esc(cabangLabel) + '</div>' +
         '<div class="meta">' + x.items.map(function (i) { return esc(i.nama) + ' ×' + i.qty; }).join(', ') + '</div></div><div class="tot">' + rp(x.total) + '</div>' +
         '<div class="aksi"><button class="tombol" data-cetak="' + x.id + '">Cetak</button>' +
         (isOwner() && !batal ? '<button class="tombol" data-edit-trx="' + x.id + '">Edit</button>' : '') +
