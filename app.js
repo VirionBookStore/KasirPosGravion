@@ -1384,6 +1384,9 @@ sel.value = cabangTransaksiAktif || '';
       return toast('Transaksi Tukar/Retur hanya dapat diselesaikan saat online. Hubungkan internet, lalu coba lagi.');
     }
     if (pengguna && pengguna.peran === 'owner' && !cabangTransaksiAktif) return toast('Pilih cabang sebelum menyelesaikan transaksi.');
+    var cfgCetakOtomatis = pengaturanPrinter();
+    var jendelaCetakOtomatis = cfgCetakOtomatis.autoCetak ? window.open('about:blank', '_blank') : null;
+    if (cfgCetakOtomatis.autoCetak && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
     if (h.adaRetur && !h.syaratTukarTerpenuhi) {
       return toast('Transaksi retur tukar wajib disertai barang pengganti senilai minimal ' + rp(h.totalRetur) + '.');
     }
@@ -1446,11 +1449,12 @@ sel.value = cabangTransaksiAktif || '';
     // Stok lokal sudah dikurangi di atas. Jangan menarik stok server sebelum syncPush ACK,
     // karena respons server yang masih lama dapat menimpa pengurangan lokal sementara.
     renderPOS();
+    if (jendelaCetakOtomatis) cetak(trx, jendelaCetakOtomatis);
   }
 
   // ---------- Cetak struk melalui dialog printer perangkat ----------
   function pengaturanPrinter() {
-    var cfg = { lebar: '58' };
+    var cfg = { lebar: '58', autoCetak: false };
     try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('kpg-printer-settings-v1') || '{}')); } catch (e) {}
     if (['58','80','A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
     return cfg;
@@ -1458,9 +1462,9 @@ sel.value = cabangTransaksiAktif || '';
   function simpanPengaturanPrinter(cfg) {
     try { localStorage.setItem('kpg-printer-settings-v1', JSON.stringify(cfg)); } catch (e) {}
   }
-  function cetak(trx) {
-    // Buka jendela secara langsung dari klik pengguna agar tidak diblokir browser.
-    var win = window.open('', '_blank');
+  function cetak(trx, targetWindow) {
+    // targetWindow disiapkan dari aksi klik checkout agar tidak diblokir browser.
+    var win = targetWindow || window.open('', '_blank');
     if (!win) return toast('Jendela cetak diblokir. Izinkan pop-up untuk aplikasi Kasir Gravion.');
     var cfg = pengaturanPrinter(), lebar = cfg.lebar || '58';
     var mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
@@ -2507,7 +2511,7 @@ sel.value = cabangTransaksiAktif || '';
       box.textContent = 'Daftar pengguna berhasil dimuat (' + userOwnerCache.length + ').';
     });
   }
-  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var section=$('#hal-atur');if(section){var panel=$('#panelPrinterSettings');if(!panel){panel=document.createElement('div');panel.id='panelPrinterSettings';panel.className='panel';panel.innerHTML='<h3>Pengaturan Printer</h3><p class="redup kecil">Pilih ukuran kertas di sini. Saat mencetak, aplikasi akan membuka dialog cetak perangkat agar Anda dapat memilih printer yang terpasang (Bluetooth, Wi-Fi, USB, atau printer komputer).</p><label>Ukuran kertas<select id="pilihLebarPrinter" class="cari-lebar"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label><div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes dialog printer</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';var anchor=section.querySelector('.dua-kolom');if(anchor)anchor.parentNode.insertBefore(panel,anchor);else section.appendChild(panel);}var cfg=pengaturanPrinter(),sel=$('#pilihLebarPrinter');if(sel)sel.value=cfg.lebar||'58';var save=$('#btnSimpanPrinter');if(save)save.onclick=function(){var value=$('#pilihLebarPrinter').value;simpanPengaturanPrinter({lebar:value});$('#statusPrinter').textContent='Pengaturan ukuran kertas tersimpan di perangkat ini.';toast('Pengaturan printer disimpan.');};var test=$('#btnTesPrinter');if(test)test.onclick=function(){var w=window.open('','_blank');if(!w)return toast('Izinkan pop-up untuk membuka dialog cetak.');w.document.write('<!doctype html><html><body style="font:14px Arial;padding:20px"><h2>Tes Printer Gravion</h2><p>Jika dialog cetak muncul, pilih printer yang ingin digunakan.</p><p>Ukuran kertas: '+String(cfg.lebar)+' mm</p><script>window.onload=function(){setTimeout(function(){window.print()},200)};</script></body></html>');w.document.close();};}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile'||el.id==='panelPrinterSettings')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
+  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var section=$('#hal-atur');if(section){var panel=$('#panelPrinterSettings');if(!panel){panel=document.createElement('div');panel.id='panelPrinterSettings';panel.className='panel';panel.innerHTML='<h3>Pengaturan Printer</h3><p class="redup kecil">Pilih ukuran kertas dan cara cetak untuk perangkat ini. Printer dipilih melalui dialog sistem; browser tidak mengizinkan aplikasi web mengunci printer tertentu secara diam-diam.</p><label>Ukuran kertas<select id="pilihLebarPrinter" class="cari-lebar"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label><label style="display:flex;align-items:center;gap:9px;margin-top:12px"><input type="checkbox" id="chkAutoCetakPrinter" style="width:auto"> Cetak otomatis setelah transaksi selesai</label><p class="redup kecil">Jika aktif, dialog cetak perangkat langsung dibuka setelah pembayaran. Pilih printer pada dialog sistem. Pengaturan tersimpan hanya di perangkat ini.</p><div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes dialog printer</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';var anchor=section.querySelector('.dua-kolom');if(anchor)anchor.parentNode.insertBefore(panel,anchor);else section.appendChild(panel);}var cfg=pengaturanPrinter(),sel=$('#pilihLebarPrinter'),auto=$('#chkAutoCetakPrinter');if(sel)sel.value=cfg.lebar||'58';if(auto)auto.checked=!!cfg.autoCetak;var save=$('#btnSimpanPrinter');if(save)save.onclick=function(){var value=$('#pilihLebarPrinter').value;simpanPengaturanPrinter({lebar:value,autoCetak:!!($('#chkAutoCetakPrinter')&&$('#chkAutoCetakPrinter').checked)});$('#statusPrinter').textContent='Pengaturan printer tersimpan di perangkat ini.';toast('Pengaturan printer disimpan.');};var test=$('#btnTesPrinter');if(test)test.onclick=function(){var w=window.open('','_blank');if(!w)return toast('Izinkan pop-up untuk membuka dialog cetak.');w.document.write('<!doctype html><html><body style="font:14px Arial;padding:20px"><h2>Tes Printer Gravion</h2><p>Jika dialog cetak muncul, pilih printer yang ingin digunakan.</p><p>Ukuran kertas: '+String(cfg.lebar)+' mm</p><script>window.onload=function(){setTimeout(function(){window.print()},200)};</script></body></html>');w.document.close();};}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile'||el.id==='panelPrinterSettings')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
 
   function eksporProdukCSV() {
     var rows = [['nama', 'kategori', 'stok', 'varian']].concat(D.produk.map(function (p) { return [p.nama, p.kategori, p.stok, p.varian.map(function (v) { return v.nama + ':' + v.harga; }).join('|')]; }));
