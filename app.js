@@ -1384,9 +1384,6 @@ sel.value = cabangTransaksiAktif || '';
       return toast('Transaksi Tukar/Retur hanya dapat diselesaikan saat online. Hubungkan internet, lalu coba lagi.');
     }
     if (pengguna && pengguna.peran === 'owner' && !cabangTransaksiAktif) return toast('Pilih cabang sebelum menyelesaikan transaksi.');
-    var cfgCetakOtomatis = pengaturanPrinter();
-    var jendelaCetakOtomatis = cfgCetakOtomatis.autoCetak ? window.open('about:blank', '_blank') : null;
-    if (cfgCetakOtomatis.autoCetak && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
     if (h.adaRetur && !h.syaratTukarTerpenuhi) {
       return toast('Transaksi retur tukar wajib disertai barang pengganti senilai minimal ' + rp(h.totalRetur) + '.');
     }
@@ -1400,6 +1397,9 @@ sel.value = cabangTransaksiAktif || '';
       return !produk || Number(produk.stok || 0) < Number(item.qty || 0);
     });
     if (stokTidakCukup) return toast('Stok ' + stokTidakCukup.nama + ' tidak cukup. Muat ulang stok cabang sebelum membayar.');
+    var cfgCetakOtomatis = pengaturanPrinter();
+    var jendelaCetakOtomatis = cfgCetakOtomatis.autoCetak ? window.open('about:blank', '_blank') : null;
+    if (cfgCetakOtomatis.autoCetak && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
     D.nomor = (D.nomor || 0) + 1;
     var clientId = 'KPG-' + uid() + '-' + w.getTime();
     var trx = { id: noTrx(w, D.nomor), waktu: w.toISOString(), kasir: pengguna.nama, id_user: pengguna.id_user || '',
