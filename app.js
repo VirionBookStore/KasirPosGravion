@@ -2613,10 +2613,10 @@ sel.value = cabangTransaksiAktif || '';
 
   function ikatEvent() {
     if (window.KPGApi && KPGApi.onSessionExpired) {
+      // Respons sesi dari server tidak boleh mengeluarkan pengguna secara otomatis.
+      // Pengguna tetap berada di aplikasi; keluar hanya melalui tombol Logout/Keluar.
       KPGApi.onSessionExpired(function (msg) {
-        try { localStorage.removeItem('kpg-token'); } catch (e) {}
-        toast(msg || 'Sesi online berakhir. Silakan login online kembali untuk melanjutkan sinkronisasi.');
-        tampilMasuk();
+        toast((msg || 'Sesi server perlu diperiksa.') + ' Anda tetap masuk. Gunakan Logout/Keluar hanya jika ingin berganti akun.');
       });
     }
     var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'hapus'];
