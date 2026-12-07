@@ -18,8 +18,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var root: FrameLayout
     private var printWebView: WebView? = null
-    private val appUrl = "https://virionbookstore.github.io/KasirPosGravion/"
-    private val appHost = "virionbookstore.github.io"
+    private val appUrl = "https://cdn.jsdelivr.net/gh/VirionBookStore/KasirPosGravion@android-apk-build/"
+    private val appHost = "cdn.jsdelivr.net"
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(view: WebView) {
