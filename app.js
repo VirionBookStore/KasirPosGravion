@@ -2312,7 +2312,7 @@ sel.value = cabangTransaksiAktif || '';
       return new Date(a.waktu || 0) - new Date(b.waktu || 0);
     });
     var poolDiskon = {};
-    var diskonEfektif = new Map();
+    var diskonEfektif = new WeakMap();
     semua.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
       var totalDasarNota = items.reduce(function (sum, it) {
@@ -2322,7 +2322,8 @@ sel.value = cabangTransaksiAktif || '';
         return sum + Math.max(0, bruto - Math.min(bruto, Math.max(0, Number(it.diskon_item) || 0)));
       }, 0);
       var diskonNota = Math.max(0, Number(trx.diskon) || 0);
-      var trxKey = String(trx.id || trx.no_nota || trx.client_id || semua.indexOf(trx));
+      var diskonPerItem = new Map();
+      diskonEfektif.set(trx, diskonPerItem);
       items.forEach(function (it, idx) {
         var qty = Number(it.qty) || 0, harga = Math.max(0, Number(it.harga) || 0);
         var brutoPositif = qty > 0 ? qty * harga : 0;
@@ -2331,12 +2332,12 @@ sel.value = cabangTransaksiAktif || '';
         var alokasiNota = totalDasarNota > 0 && dasarItem > 0
           ? Math.min(dasarItem, diskonNota * dasarItem / totalDasarNota) : 0;
         var k = String(it.pid || it.id_barang || it.nama || '') + '|' + harga;
-        var mapKey = trxKey + '|' + idx;
+        var mapKey = idx;
         if (qty > 0) {
           var diskonTotal = Math.min(qty * harga, diskonItem + alokasiNota);
           if (!poolDiskon[k]) poolDiskon[k] = [];
           poolDiskon[k].push({ sisaQty: qty, diskonPerUnit: diskonTotal / qty });
-          diskonEfektif.set(mapKey, diskonTotal);
+          diskonPerItem.set(mapKey, diskonTotal);
         } else if (qty < 0) {
           var jumlahRetur = Math.abs(qty);
           var diskonRetur = diskonItem > 0 ? Math.min(jumlahRetur * harga, diskonItem) : 0;
@@ -2349,7 +2350,7 @@ sel.value = cabangTransaksiAktif || '';
               if (asal.sisaQty <= 0.000001) antrian.shift();
             }
           }
-          diskonEfektif.set(mapKey, -Math.min(jumlahRetur * harga, diskonRetur));
+          diskonPerItem.set(mapKey, -Math.min(jumlahRetur * harga, diskonRetur));
         }
       });
     });
@@ -2366,8 +2367,7 @@ sel.value = cabangTransaksiAktif || '';
         var qty = Number(it.qty) || 0;
         var harga = Math.max(0, Number(it.harga) || 0);
         var bruto = qty * harga;
-        var trxKey = String(trx.id || trx.no_nota || trx.client_id || list.indexOf(trx));
-        var diskonItem = Number(diskonEfektif.get(trxKey + '|' + idx) || 0);
+        var diskonItem = Number((diskonEfektif.get(trx) || new Map()).get(idx) || 0);
         var nettoItem = bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
