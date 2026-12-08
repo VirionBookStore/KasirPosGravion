@@ -6,6 +6,8 @@ on:
       - android-apk-build
     paths:
       - "android/**"
+      - "app.js"
+      - "index.html"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
