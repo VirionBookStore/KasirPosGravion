@@ -547,9 +547,7 @@
     status.textContent = 'Memeriksa akun ke GAS...';
     form.querySelector('button[type="submit"]').disabled = true;
     KPGApi.login(username, password).then(function (auth) {
-      // Login online berhasil: buka kembali jalur sinkronisasi untuk token baru.
-      sesiServerPerluLogin = false;
-      notifikasiSesiSudahTampil = false;
+      // Token baru belum dianggap siap sampai syncPull/bootstrap dan penyimpanan lokal berhasil.
       var user = normalisasiUser(auth.user);
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
@@ -570,6 +568,9 @@
           }
           if (hashed) { credential.salt = hashed.salt; credential.pin_hash = hashed.pin_hash; }
           return simpan().then(function () {
+            // Aktifkan ulang sync hanya setelah token baru lolos syncPull/bootstrap dan data lokal tersimpan.
+            sesiServerPerluLogin = false;
+            notifikasiSesiSudahTampil = false;
             form.elements.password.value = ''; form.elements.pinOffline.value = '';
             status.textContent = 'Login berhasil. Data lokal sudah diperbarui.';
             masuk(user, auth.token);
@@ -604,22 +605,32 @@
     sedangSync = true;
     // Pulihkan antrean dari transaksi lokal yang belum mendapat ACK server.
     // Ini juga memperbaiki kondisi jika browser sempat berhenti di antara dua penulisan.
-    var repair = D.transaksi.filter(function (t) { return t.client_id && t.sync_status !== 'TERSINKRON'; })
-      .reduce(function (chain, trx) {
+    // Jangan menimpa payload antrean yang sudah ada: payload asli bisa memuat
+    // detail tambahan yang tidak seluruhnya tersimpan pada ringkasan transaksi lokal.
+    var repair = KPGStorage.listOutbox(10000).then(function (existingQueue) {
+      var queuedIds = {};
+      (existingQueue || []).forEach(function (item) { if (item && item.client_id) queuedIds[item.client_id] = true; });
+      return D.transaksi.filter(function (t) {
+        return t.client_id && t.sync_status !== 'TERSINKRON' && !queuedIds[t.client_id];
+      }).reduce(function (chain, trx) {
         return chain.then(function () {
+          if (sesiServerPerluLogin) return;
           return KPGStorage.enqueue({ client_id: trx.client_id, owner_user_id: trx.id_user || '', payload: payloadTransaksiLokal(trx),
             created_at: trx.waktu, attempts: 0 });
         });
       }, Promise.resolve());
+    });
     var activeUserId = '';
     try { var activeUser = JSON.parse(localStorage.getItem('kpg-user') || 'null'); activeUserId = activeUser && activeUser.id_user || ''; } catch (e) {}
     var adaAntreanSync = false;
-    repair.then(function () { return KPGStorage.listOutbox(100); }).then(function (queue) {
+    repair.then(function () { return KPGStorage.listOutbox(10000); }).then(function (queue) {
       // Jangan kirim transaksi kasir lain dengan token pengguna yang sedang aktif.
       queue = queue.filter(function (item) { return !!activeUserId && item.owner_user_id === activeUserId; });
       adaAntreanSync = queue.length > 0;
       return queue.reduce(function (chain, item) {
         return chain.then(function () {
+          // Jika server menolak token, hentikan sisa batch; jangan coba transaksi berikutnya.
+          if (sesiServerPerluLogin) return;
           return KPGApi.call('syncPush', { token: token, transaksi: [item.payload] }).then(function (result) {
             var ack = (result.hasil || []).find(function (x) { return x.client_id === item.client_id; });
             if (!ack || (!ack.ok && !ack.duplicate)) throw new Error(ack && ack.error || 'Transaksi belum diterima server.');
