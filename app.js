@@ -2315,19 +2315,23 @@ sel.value = cabangTransaksiAktif || '';
     var diskonEfektif = new Map();
     semua.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
-      var totalBrutoPositif = items.reduce(function (sum, it) {
+      var totalDasarNota = items.reduce(function (sum, it) {
         var q = Number(it.qty) || 0, h = Number(it.harga) || 0;
-        return sum + (q > 0 ? q * h : 0);
+        if (q <= 0) return sum;
+        var bruto = q * Math.max(0, h);
+        return sum + Math.max(0, bruto - Math.min(bruto, Math.max(0, Number(it.diskon_item) || 0)));
       }, 0);
       var diskonNota = Math.max(0, Number(trx.diskon) || 0);
+      var trxKey = String(trx.id || trx.no_nota || trx.client_id || semua.indexOf(trx));
       items.forEach(function (it, idx) {
         var qty = Number(it.qty) || 0, harga = Math.max(0, Number(it.harga) || 0);
         var brutoPositif = qty > 0 ? qty * harga : 0;
         var diskonItem = Math.max(0, Number(it.diskon_item) || 0);
-        var alokasiNota = totalBrutoPositif > 0 && brutoPositif > 0
-          ? Math.min(brutoPositif - Math.min(brutoPositif, diskonItem), diskonNota * brutoPositif / totalBrutoPositif) : 0;
+        var dasarItem = Math.max(0, brutoPositif - Math.min(brutoPositif, diskonItem));
+        var alokasiNota = totalDasarNota > 0 && dasarItem > 0
+          ? Math.min(dasarItem, diskonNota * dasarItem / totalDasarNota) : 0;
         var k = String(it.pid || it.id_barang || it.nama || '') + '|' + harga;
-        var mapKey = trx.id + '|' + idx;
+        var mapKey = trxKey + '|' + idx;
         if (qty > 0) {
           var diskonTotal = Math.min(qty * harga, diskonItem + alokasiNota);
           if (!poolDiskon[k]) poolDiskon[k] = [];
@@ -2362,7 +2366,8 @@ sel.value = cabangTransaksiAktif || '';
         var qty = Number(it.qty) || 0;
         var harga = Math.max(0, Number(it.harga) || 0);
         var bruto = qty * harga;
-        var diskonItem = Number(diskonEfektif.get(trx.id + '|' + idx) || 0);
+        var trxKey = String(trx.id || trx.no_nota || trx.client_id || list.indexOf(trx));
+        var diskonItem = Number(diskonEfektif.get(trxKey + '|' + idx) || 0);
         var nettoItem = bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
