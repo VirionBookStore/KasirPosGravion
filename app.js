@@ -2304,34 +2304,66 @@ sel.value = cabangTransaksiAktif || '';
   var laporanRowsExport = [];
   var laporanNamaKolom = [];
   function rincianPenjualanLaporan(list, jenis, filterSupplier) {
+    // Hitung diskon efektif per barang. Retur tanpa struk akan membalik diskon
+    // penjualan terdahulu untuk barang yang sama (FIFO), tanpa mengubah transaksi asal.
+    var semua = (Array.isArray(D.transaksi) ? D.transaksi : []).filter(function (t) {
+      return String(t.status || '').toUpperCase() !== 'DIBATALKAN';
+    }).slice().sort(function (a, b) {
+      return new Date(a.waktu || 0) - new Date(b.waktu || 0);
+    });
+    var poolDiskon = {};
+    var diskonEfektif = new Map();
+    semua.forEach(function (trx) {
+      var items = Array.isArray(trx.items) ? trx.items : [];
+      var totalBrutoPositif = items.reduce(function (sum, it) {
+        var q = Number(it.qty) || 0, h = Number(it.harga) || 0;
+        return sum + (q > 0 ? q * h : 0);
+      }, 0);
+      var diskonNota = Math.max(0, Number(trx.diskon) || 0);
+      items.forEach(function (it, idx) {
+        var qty = Number(it.qty) || 0, harga = Math.max(0, Number(it.harga) || 0);
+        var brutoPositif = qty > 0 ? qty * harga : 0;
+        var diskonItem = Math.max(0, Number(it.diskon_item) || 0);
+        var alokasiNota = totalBrutoPositif > 0 && brutoPositif > 0
+          ? Math.min(brutoPositif - Math.min(brutoPositif, diskonItem), diskonNota * brutoPositif / totalBrutoPositif) : 0;
+        var k = String(it.pid || it.id_barang || it.nama || '') + '|' + harga;
+        var mapKey = trx.id + '|' + idx;
+        if (qty > 0) {
+          var diskonTotal = Math.min(qty * harga, diskonItem + alokasiNota);
+          if (!poolDiskon[k]) poolDiskon[k] = [];
+          poolDiskon[k].push({ sisaQty: qty, diskonPerUnit: diskonTotal / qty });
+          diskonEfektif.set(mapKey, diskonTotal);
+        } else if (qty < 0) {
+          var jumlahRetur = Math.abs(qty);
+          var diskonRetur = diskonItem > 0 ? Math.min(jumlahRetur * harga, diskonItem) : 0;
+          if (!diskonItem && poolDiskon[k]) {
+            var sisa = jumlahRetur, antrian = poolDiskon[k];
+            while (sisa > 0.000001 && antrian.length) {
+              var asal = antrian[0], ambil = Math.min(sisa, asal.sisaQty);
+              diskonRetur += ambil * asal.diskonPerUnit;
+              asal.sisaQty -= ambil; sisa -= ambil;
+              if (asal.sisaQty <= 0.000001) antrian.shift();
+            }
+          }
+          diskonEfektif.set(mapKey, -Math.min(jumlahRetur * harga, diskonRetur));
+        }
+      });
+    });
+
     var grupTotal = {};
     list.forEach(function (trx) {
       var items = Array.isArray(trx.items) ? trx.items : [];
       var grupTrx = {};
-      items.forEach(function (it) {
+      items.forEach(function (it, idx) {
         var pid = String(it.pid || it.id_barang || '');
         var master = (D.produk || []).find(function (p) { return String(p.id) === pid; }) || {};
         var supplier = String(it.nama_supplier || master.nama_supplier || '').trim() || 'Tanpa supplier';
         var idSupplier = String(it.id_supplier || master.id_supplier || '').trim();
         var qty = Number(it.qty) || 0;
-        var harga = Number(it.harga) || 0;
+        var harga = Math.max(0, Number(it.harga) || 0);
         var bruto = qty * harga;
-        var subtotalDetail = Number(it.subtotal);
-        var adaSubtotalDetail = it.subtotal !== null && it.subtotal !== undefined && Number.isFinite(subtotalDetail);
-        var diskonTercatat = Math.max(0, Number(it.diskon_item) || 0);
-        // Diskon item harus mengikuti arah qty: penjualan menambah potongan,
-        // sedangkan retur membalik potongan yang melekat pada barang tersebut.
-        // Jika subtotal detail tersedia, gunakan selisih bruto-netto sebagai sumber
-        // diskon agar data transaksi lama dan transaksi retur tetap konsisten.
-        var diskonItem = 0;
-        if (qty > 0) {
-          diskonItem = Math.min(Math.max(0, bruto), adaSubtotalDetail
-            ? Math.max(0, bruto - subtotalDetail) : diskonTercatat);
-        } else if (qty < 0) {
-          diskonItem = -Math.min(Math.abs(bruto), adaSubtotalDetail
-            ? Math.max(0, subtotalDetail - bruto) : diskonTercatat);
-        }
-        var nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
+        var diskonItem = Number(diskonEfektif.get(trx.id + '|' + idx) || 0);
+        var nettoItem = bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
           ? { id: idSupplier, nama: supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0 }
@@ -2341,35 +2373,29 @@ sel.value = cabangTransaksiAktif || '';
         grupTrx[key].omzet += nettoItem;
         grupTrx[key].potongan += diskonItem;
       });
-      var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) { return s + Math.max(0, grupTrx[k].omzet); }, 0);
       Object.keys(grupTrx).forEach(function (key) {
         var x = grupTrx[key];
-        var diskonTrx = dasarDiskon > 0 && x.omzet > 0 ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
-        // Alokasi diskon nota dihitung dari seluruh item transaksi terlebih dahulu,
-        // baru hasilnya disaring agar filter supplier tidak mengambil diskon nota penuh.
         if (jenis === 'barang' && filterSupplier && x.supplier !== filterSupplier) return;
         if (!grupTotal[key]) grupTotal[key] = jenis === 'supplier'
           ? { id: x.id, nama: x.nama, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 }
           : { id: x.id, kode: x.kode, nama: x.nama, supplier: x.supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 };
         grupTotal[key].qty += x.qty;
         grupTotal[key].bruto += x.bruto;
-        grupTotal[key].potongan += x.potongan + diskonTrx;
-        grupTotal[key].omzet += x.omzet - diskonTrx;
+        grupTotal[key].potongan += x.potongan;
+        grupTotal[key].omzet += x.omzet;
         if (x.qty || x.omzet) grupTotal[key].transaksi += 1;
       });
     });
     return Object.keys(grupTotal).map(function (k) {
       var x = grupTotal[k];
-      // Jika qty penjualan dan retur saling meniadakan, jangan sisakan nilai diskon
-      // transaksi asal sebagai brutto/netto negatif pada laporan barang.
       if (Math.abs(Number(x.qty) || 0) < 0.000001) {
-        x.qty = 0;
-        x.bruto = 0;
-        x.potongan = 0;
-        x.omzet = 0;
+        x.qty = 0; x.bruto = 0; x.potongan = 0; x.omzet = 0;
       }
+      x.bruto = Math.round(x.bruto);
+      x.potongan = Math.round(x.potongan);
+      x.omzet = Math.round(x.bruto - x.potongan);
       return x;
-    }).sort(function (a,b) { return b.omzet-a.omzet; });
+    }).sort(function (a, b) { return b.omzet - a.omzet; });
   }
 
   function renderLaporan() {
