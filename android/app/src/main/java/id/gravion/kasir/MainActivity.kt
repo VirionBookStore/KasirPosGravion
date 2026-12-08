@@ -1,6 +1,8 @@
 package id.gravion.kasir
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -9,6 +11,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -24,6 +27,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var backButton: Button
     private var printWebView: WebView? = null
+    private var pendingCameraRequest: PermissionRequest? = null
+    private val cameraRequestCode = 4102
     private var activePage: String = "kasir"
     private val appUrl = "https://raw.githack.com/VirionBookStore/KasirPosGravion/android-apk-build/index.html"
     private val appHost = "raw.githack.com"
@@ -41,7 +46,7 @@ class MainActivity : ComponentActivity() {
     private fun updateBackButton() {
         if (!this::backButton.isInitialized) return
         backButton.visibility =
-            if (printWebView != null || activePage == "atur") View.VISIBLE else View.GONE
+            if (printWebView != null) View.VISIBLE else View.GONE
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -163,6 +168,21 @@ class MainActivity : ComponentActivity() {
 
     private fun createMainChromeClient(): WebChromeClient {
         return object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                    if (request.origin.host != appHost || allowed.isEmpty()) {
+                        request.deny()
+                    } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(allowed.toTypedArray())
+                    } else {
+                        pendingCameraRequest?.deny()
+                        pendingCameraRequest = request
+                        requestPermissions(arrayOf(Manifest.permission.CAMERA), cameraRequestCode)
+                    }
+                }
+            }
+
             override fun onCreateWindow(
                 view: WebView,
                 isDialog: Boolean,
@@ -189,6 +209,22 @@ class MainActivity : ComponentActivity() {
                 transport.webView = child
                 resultMsg.sendToTarget()
                 return true
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == cameraRequestCode) {
+            val request = pendingCameraRequest
+            pendingCameraRequest = null
+            if (request != null) {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                } else {
+                    request.deny()
+                }
             }
         }
     }
