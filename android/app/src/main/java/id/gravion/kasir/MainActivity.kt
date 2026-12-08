@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -15,7 +14,6 @@ import android.webkit.PermissionRequest
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
@@ -25,11 +23,9 @@ import androidx.core.view.ViewCompat
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var root: FrameLayout
-    private lateinit var backButton: Button
     private var printWebView: WebView? = null
     private var pendingCameraRequest: PermissionRequest? = null
     private val cameraRequestCode = 4102
-    private var activePage: String = "kasir"
     private val appUrl = "https://raw.githack.com/VirionBookStore/KasirPosGravion/android-apk-build/index.html"
     private val appHost = "raw.githack.com"
 
@@ -37,16 +33,8 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun onPageChanged(page: String) {
             runOnUiThread {
-                activePage = page
-                updateBackButton()
             }
         }
-    }
-
-    private fun updateBackButton() {
-        if (!this::backButton.isInitialized) return
-        backButton.visibility =
-            if (printWebView != null) View.VISIBLE else View.GONE
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -125,35 +113,6 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        backButton = Button(this).apply {
-            text = "‹  Kembali"
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(31, 95, 63))
-            elevation = 10f
-            visibility = View.GONE
-            setOnClickListener {
-                val child = printWebView
-                if (child != null) {
-                    if (child.canGoBack()) child.goBack() else closePrintWindow()
-                } else {
-                    webView.evaluateJavascript(
-                        "document.querySelector('.nav[data-hal=\\\"kasir\\\"]')?.click();",
-                        null
-                    )
-                }
-            }
-        }
-        val buttonParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END
-        ).apply {
-            marginEnd = dp(14)
-            bottomMargin = dp(18)
-        }
-        root.addView(backButton, buttonParams)
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
 
@@ -203,8 +162,6 @@ class MainActivity : ComponentActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT
                 ))
                 child.bringToFront()
-                backButton.bringToFront()
-                updateBackButton()
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = child
                 resultMsg.sendToTarget()
@@ -236,7 +193,6 @@ class MainActivity : ComponentActivity() {
         child.stopLoading()
         child.destroy()
         webView.visibility = View.VISIBLE
-        updateBackButton()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
