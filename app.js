@@ -2319,9 +2319,18 @@ sel.value = cabangTransaksiAktif || '';
         var subtotalDetail = Number(it.subtotal);
         var adaSubtotalDetail = it.subtotal !== null && it.subtotal !== undefined && Number.isFinite(subtotalDetail);
         var diskonTercatat = Math.max(0, Number(it.diskon_item) || 0);
-        var diskonItem = qty > 0
-          ? Math.min(Math.max(0, bruto), adaSubtotalDetail ? Math.max(0, bruto - subtotalDetail) : diskonTercatat)
-          : 0;
+        // Diskon item harus mengikuti arah qty: penjualan menambah potongan,
+        // sedangkan retur membalik potongan yang melekat pada barang tersebut.
+        // Jika subtotal detail tersedia, gunakan selisih bruto-netto sebagai sumber
+        // diskon agar data transaksi lama dan transaksi retur tetap konsisten.
+        var diskonItem = 0;
+        if (qty > 0) {
+          diskonItem = Math.min(Math.max(0, bruto), adaSubtotalDetail
+            ? Math.max(0, bruto - subtotalDetail) : diskonTercatat);
+        } else if (qty < 0) {
+          diskonItem = -Math.min(Math.abs(bruto), adaSubtotalDetail
+            ? Math.max(0, subtotalDetail - bruto) : diskonTercatat);
+        }
         var nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
