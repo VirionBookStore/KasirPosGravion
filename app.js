@@ -547,6 +547,9 @@
     status.textContent = 'Memeriksa akun ke GAS...';
     form.querySelector('button[type="submit"]').disabled = true;
     KPGApi.login(username, password).then(function (auth) {
+      // Login online berhasil: buka kembali jalur sinkronisasi untuk token baru.
+      sesiServerPerluLogin = false;
+      notifikasiSesiSudahTampil = false;
       var user = normalisasiUser(auth.user);
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
@@ -579,6 +582,10 @@
     }).finally(function () { form.querySelector('button[type="submit"]').disabled = false; });
   }
   var sedangSync = false;
+  // Hentikan retry otomatis setelah server menyatakan token tidak valid/berakhir.
+  // Data dan antrean lokal tetap dipertahankan sampai pengguna login online kembali.
+  var sesiServerPerluLogin = false;
+  var notifikasiSesiSudahTampil = false;
   function payloadTransaksiLokal(trx) {
     return { client_id: trx.client_id, no_nota: trx.id, waktu: trx.waktu,
       id_cabang: trx.id_cabang || D.id_cabang_aktif || '',
@@ -593,7 +600,7 @@
   function syncPending() {
     var token = null;
     try { token = localStorage.getItem('kpg-token'); } catch (e) {}
-    if (!token || !navigator.onLine || sedangSync || !window.KPGStorage) return;
+    if (!token || sesiServerPerluLogin || !navigator.onLine || sedangSync || !window.KPGStorage) return;
     sedangSync = true;
     // Pulihkan antrean dari transaksi lokal yang belum mendapat ACK server.
     // Ini juga memperbaiki kondisi jika browser sempat berhenti di antara dua penulisan.
@@ -2656,7 +2663,13 @@ sel.value = cabangTransaksiAktif || '';
       // Respons sesi dari server tidak boleh mengeluarkan pengguna secara otomatis.
       // Pengguna tetap berada di aplikasi; keluar hanya melalui tombol Logout/Keluar.
       KPGApi.onSessionExpired(function (msg) {
-        toast((msg || 'Sesi server perlu diperiksa.') + ' Anda tetap masuk. Gunakan Logout/Keluar hanya jika ingin berganti akun.');
+        // Jangan keluarkan kasir dan jangan terus mengirim antrean memakai token mati.
+        // Transaksi tetap tersimpan lokal; login online kembali akan mengaktifkan sync.
+        sesiServerPerluLogin = true;
+        if (!notifikasiSesiSudahTampil) {
+          notifikasiSesiSudahTampil = true;
+          toast((msg || 'Sesi server perlu diperiksa.') + ' Anda tetap masuk dan data lokal tetap tersimpan. Login online kembali untuk melanjutkan sinkronisasi.');
+        }
       });
     }
     var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'hapus'];
