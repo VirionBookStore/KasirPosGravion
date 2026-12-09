@@ -7,18 +7,25 @@
   var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V1';
 
   // Daftar lengkap action mutasi yang wajib membawa client_id idempotensi di GAS v1.2.2
-  var MUTATION_ACTIONS = {
-    simpanTransaksi: true,
-    saveBarang: true,
-    saveStokCabang: true,
-    stokMasuk: true,
-    returBarang: true,
-    transferStok: true,
-    koreksiStok: true,
-    batalkanTransaksi: true,
-    importStokCabang: true,
-    importStokCabangBatch: true
-  };
+  const MUTATION_ACTIONS = new Set([
+      "simpanTransaksi",
+      "batalTransaksi",
+      "editTransaksi",
+      "tambahBarang",
+      "updateBarang",
+      "hapusBarang",
+      "simpanStokCabang",
+      "importStokCabang",
+      "importStokCabangBatch",
+      "importBarangBaru",
+      "importBarangBatch",
+      "importPerubahanBarang",
+      "importPerubahanBarangBatch",
+      "tambahUser",
+      "updateUser",
+      "hapusUser",
+      "setBaselineStok"
+    ]);
 
   // Menyimpan promise mutasi yang sedang berjalan agar double-click tidak mengirim 2x
   var inFlightMutations = {};
