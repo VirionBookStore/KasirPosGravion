@@ -1072,8 +1072,10 @@ sel.value = cabangTransaksiAktif || '';
           var berubah = produkServer.length !== D.produk.length;
           if (!berubah) for (var i=0;i<produkServer.length;i++) {
             var a=produkServer[i], b=D.produk[i];
+            var hrgA = (a.varian && a.varian[0]) ? Number(a.varian[0].harga || 0) : 0;
+            var hrgB = (b && b.varian && b.varian[0]) ? Number(b.varian[0].harga || 0) : 0;
             if (!b || String(a.id)!==String(b.id) || Number(a.stok||0)!==Number(b.stok||0) ||
-                a.nama!==b.nama || a.kategori!==b.kategori || Number(a.harga||0)!==Number(b.harga||0) ||
+                a.nama!==b.nama || a.kategori!==b.kategori || hrgA!==hrgB ||
                 JSON.stringify(a.varian||[])!==JSON.stringify(b.varian||[])) { berubah=true; break; }
           }
           if (rid !== nomorPermintaanCabangKasir) return;
@@ -1741,7 +1743,7 @@ sel.value = cabangTransaksiAktif || '';
     // Penting: kelompokkan dari SEMUA data dahulu. Jangan buang cabang lain
     // sebelum memutuskan apakah suatu barang benar-benar kosong di seluruh cabang.
     var rows = Array.isArray(dataKatalogServer) ? dataKatalogServer : [];
-    var kataCari = q.split(/\\s+/).filter(Boolean);
+    var kataCari = q.split(/\s+/).filter(Boolean);
     var cocok = rows.filter(function (p) {
       var target = [p.nama_barang || p.nama || '', p.id_barang || p.id || '', p.barcode || '', p.id_cabang || '', p.nama_cabang || '', p.kategori || '', p.lokasi_rak || ''].join(' ').toLowerCase();
       return (!kataCari.length || kataCari.every(function (kata) { return target.indexOf(kata) > -1; })) && String(p.id_barang || p.id || '').trim() !== '';
@@ -2825,26 +2827,27 @@ sel.value = cabangTransaksiAktif || '';
     
     // Tombol data contoh dan hapus semua data sengaja dinonaktifkan demi keamanan.
     
-    var btnAudit = $('#btnAuditIntegritas');
-    if (btnAudit) btnAudit.onclick = function () {
-      var box = $('#hasilAuditOwner');
-      box.textContent = 'Memeriksa integritas stok & jurnal di server...';
-      btnAudit.disabled = true;
-      KPGApi.call('auditIntegritas', { token: tokenAktif() }).then(function (res) {
-        var selisih = Array.isArray(res.selisih) ? res.selisih : [];
-        var pending = Number(res.pending_count || 0);
-        var corrupt = Number(res.corrupt_count || 0);
-        if (!selisih.length && !pending && !corrupt) {
-          box.innerHTML = '<b style="color:var(--utama)">✓ Database Sehat:</b> Semua stok cabang sesuai dengan jurnal mutasi (' + (res.total_barang_diperiksa || 0) + ' item diperiksa).';
-        } else {
-          box.innerHTML = '<b style="color:#c0392b">⚠ Ditemukan Ketidaksesuaian:</b> Selisih stok: ' + selisih.length + ' item · Jurnal PENDING: ' + pending + ' · CORRUPT: ' + corrupt +
-            (selisih.length ? '<br>' + selisih.slice(0, 10).map(function (s) { return esc(s.id_cabang + ' / ' + s.id_barang) + ' (Sistem: ' + s.stok_sistem + ', Mutasi: ' + s.stok_mutasi + ')'; }).join('<br>') : '');
-        }
-      }).catch(function (e) {
-        box.textContent = 'Gagal menjalankan audit: ' + e.message;
-      }).finally(function () { btnAudit.disabled = false; });
-    };
-
+  var btnAudit = $('#btnAuditIntegritas');
+  if (btnAudit) btnAudit.onclick = function () {
+    var box = $('#hasilAuditOwner');
+    box.textContent = 'Memeriksa integritas stok & jurnal di server...';
+    btnAudit.disabled = true;
+    KPGApi.call('auditIntegritas', { token: tokenAktif() }).then(function (res) {
+      var selisih = Array.isArray(res.selisih_stok) ? res.selisih_stok : [];
+      var pending = Array.isArray(res.jurnal_pending) ? res.jurnal_pending.length : 0;
+      var corrupt = Array.isArray(res.jurnal_corrupt) ? res.jurnal_corrupt.length : 0;
+      if (!selisih.length && !pending && !corrupt) {
+        box.innerHTML = '<b style="color:var(--utama)">✓ Database Sehat:</b> Semua stok cabang sesuai dengan jurnal transaksi.';
+      } else {
+        box.innerHTML = '<b style="color:#c0392b">⚠ Ditemukan Ketidaksesuaian:</b> Selisih stok: ' + selisih.length + ', Jurnal Pending: ' + pending + ', Jurnal Corrupt: ' + corrupt +
+          (selisih.length ? '<br>' + selisih.slice(0, 10).map(function (s) { return esc(s.cabang + ' | ' + s.kode_barang + ': Sheet ' + s.stok_tercatat + ' vs Hitung ' + s.stok_seharusnya); }).join('<br>') : '');
+      }
+    }).catch(function (e) {
+      box.textContent = 'Gagal menjalankan audit: ' + e.message;
+    }).finally(function () {
+      btnAudit.disabled = false;
+    });
+  };
     var btnRecover = $('#btnRecoverPending');
     if (btnRecover) btnRecover.onclick = function () {
       var box = $('#hasilAuditOwner');
@@ -2859,18 +2862,18 @@ sel.value = cabangTransaksiAktif || '';
     };
 
     var btnBaseline = $('#btnSetBaseline');
-    if (btnBaseline) btnBaseline.onclick = function () {
-      if (!confirm('Set Baseline Stok akan mengunci saldo stok saat ini sebagai titik awal audit baru. Lanjutkan?')) return;
-      var box = $('#hasilAuditOwner');
-      box.textContent = 'Mengunci baseline stok...';
-      btnBaseline.disabled = true;
-      KPGApi.call('setStokBaseline', { token: tokenAktif() }).then(function (res) {
-        box.textContent = 'Baseline stok berhasil dikunci (' + (res.total || 0) + ' baris stok).';
-        toast('Baseline stok berhasil dikunci');
-      }).catch(function (e) {
-        box.textContent = 'Gagal set baseline: ' + e.message;
-      }).finally(function () { btnBaseline.disabled = false; });
-    };
+  if (btnBaseline) btnBaseline.onclick = function () {
+    if (!confirm('Set Baseline Stok akan mengunci saldo stok saat ini sebagai titik awal audit. Lanjutkan?')) return;
+    var box = $('#hasilAuditOwner');
+    box.textContent = 'Mengunci baseline stok...';
+    btnBaseline.disabled = true;
+    KPGApi.call('setBaselineStok', { token: tokenAktif() }).then(function (res) {
+      box.textContent = 'Baseline stok berhasil dikunci (' + (res.total_item || 0) + ' barang).';
+      toast('Baseline stok berhasil dikunci');
+    }).catch(function (e) {
+      box.textContent = 'Gagal set baseline: ' + e.message;
+    }).finally(function () { btnBaseline.disabled = false; });
+  };
     // --- Helper Baca File Excel (.xlsx / .xls / .csv) ---
     function bacaExcelRows(inputEl, cb) {
       var file = inputEl.files && inputEl.files[0];
@@ -2992,10 +2995,10 @@ sel.value = cabangTransaksiAktif || '';
         kirimBatchBertahap('importBarangBaru', rows, 12, null, function (part, total) {
           if (boxExcel) boxExcel.textContent = 'Mengunggah barang baru (paket ' + part + ' dari ' + total + ')...';
         }).then(function (listRes) {
-          var ins = listRes.reduce(function (s, r) { return s + (Number(r.inserted) || 0); }, 0);
-          var skip = listRes.reduce(function (s, r) { return s + (Number(r.skipped) || 0); }, 0);
-          katalogLastFetchAt = 0;
-          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Import Barang Selesai:</b> ' + ins + ' barang ditambahkan, ' + skip + ' dilewati (ID sudah ada/kosong).';
+        var ins = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
+        var skip = listRes.reduce(function (s, r) { return s + (Number(r.gagal) || 0); }, 0);
+        katalogLastFetchAt = 0;
+        if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Import Barang Baru Selesai:</b> ' + ins + ' berhasil, ' + skip + ' gagal/dilewati.';
         }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal import barang:</b> ' + esc(err.message);
         });
@@ -3011,9 +3014,9 @@ sel.value = cabangTransaksiAktif || '';
         kirimBatchBertahap('importPerubahanBarang', rows, 15, null, function (part, total) {
           if (boxExcel) boxExcel.textContent = 'Memperbarui data barang (paket ' + part + ' dari ' + total + ')...';
         }).then(function (listRes) {
-          var upd = listRes.reduce(function (s, r) { return s + (Number(r.updated) || 0); }, 0);
-          var nf = listRes.reduce(function (a, r) { return a.concat(r.notFound || []); }, []);
-          var infoNotFound = nf.length ? ' (ID tidak ditemukan: ' + nf.slice(0, 5).join(', ') + ')' : '';
+          var upd = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
+        var nf = listRes.reduce(function (a, r) { return a.concat(r.errors || []); }, []);
+        var infoNotFound = nf.length ? ' (Catatan: ' + nf.slice(0, 5).join(', ') + (nf.length > 5 ? ', ...' : '') + ')' : '';
           katalogLastFetchAt = 0;
           if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Barang Selesai:</b> ' + upd + ' barang diperbarui' + esc(infoNotFound) + '.';
         }).catch(function (err) {
@@ -3037,11 +3040,13 @@ sel.value = cabangTransaksiAktif || '';
         }, function (part, total) {
           if (boxExcel) boxExcel.textContent = 'Memproses stok cabang (paket ' + part + ' dari ' + total + ')...';
         }).then(function (listRes) {
-          var proc = listRes.reduce(function (s, r) { return s + (Number(r.processed || r.updated) || 0); }, 0);
+          var proc = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
+          var gagal = listRes.reduce(function (s, r) { return s + (Number(r.gagal) || 0); }, 0);
+          var errs = listRes.reduce(function (a, r) { return a.concat(r.errors || []); }, []);
+          var infoErr = errs.length ? ' (Catatan: ' + errs.slice(0, 5).join(', ') + (errs.length > 5 ? ', ...' : '') + ')' : '';
           produkKasirCache = null;
           katalogLastFetchAt = 0;
-          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Stock Cabang Selesai:</b> ' + proc + ' baris stok cabang diproses & dicatat di jurnal.';
-        }).catch(function (err) {
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Stock Cabang Selesai:</b> ' + proc + ' berhasil, ' + gagal + ' gagal' + esc(infoErr) + '.';
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal update stok cabang:</b> ' + esc(err.message);
         });
       });
