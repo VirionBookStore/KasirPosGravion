@@ -26,8 +26,8 @@ class MainActivity : ComponentActivity() {
     private var printWebView: WebView? = null
     private var pendingCameraRequest: PermissionRequest? = null
     private val cameraRequestCode = 4102
-    private val appUrl = "https://raw.githack.com/VirionBookStore/KasirPosGravion/android-apk-build/index.html"
-    private val appHost = "raw.githack.com"
+    private val appUrl = "https://virionbookstore.github.io/KasirPosGravion/"
+    private val appHost = "virionbookstore.github.io"
 
     private inner class AndroidBridge {
         @JavascriptInterface
