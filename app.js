@@ -3047,6 +3047,7 @@ sel.value = cabangTransaksiAktif || '';
           produkKasirCache = null;
           katalogLastFetchAt = 0;
           if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Stock Cabang Selesai:</b> ' + proc + ' berhasil, ' + gagal + ' gagal' + esc(infoErr) + '.';
+        }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal update stok cabang:</b> ' + esc(err.message);
         });
       });
