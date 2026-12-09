@@ -104,7 +104,7 @@
 
   function jsonp(action, params) {
     params = Object.assign({}, params || {});
-    var isMutation = !!MUTATION_ACTIONS[action];
+    var isMutation = MUTATION_ACTIONS.has(action);
     var stickyInfo = { clientId: null, fingerprint: null };
 
     if (isMutation) {
