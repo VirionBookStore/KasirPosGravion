@@ -1233,17 +1233,24 @@ sel.value = cabangTransaksiAktif || '';
   function bukaDialogReturTukar() {
     if (!D.produk || !D.produk.length) return toast('Daftar produk belum tersedia.');
     var sudahOwner = isOwner();
-    var opsiBarang = '<option value="">-- Pilih barang retur --</option>' + D.produk.map(function (p) { var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0; return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>'; }).join('');
+    var opsiBarang = '<option value="">-- Pilih barang retur --</option>' + D.produk.map(function (p) {
+      var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
+      return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>';
+    }).join('');
 
     dialog(
       '<h3>Retur / Tukar Barang Tanpa Struk</h3>' +
-      '<p class="redup kecil">Barang yang diretur dicatat <b>qty -1</b> (stok cabang bertambah +1). Pelanggan wajib mengganti dengan barang baru senilai <b>minimal sama atau lebih besar</b> dari harga barang retur.</p>' +
+      '<p class="redup kecil">Barang yang diretur dicatat <b>qty -1</b> (stok cabang bertambah +1). Pelanggan wajib mengganti dengan barang baru senilai <b>minimal sama atau lebih besar</b> dari nilai bersih barang retur setelah diskon.</p>' +
       '<div class="form">' +
         '<label>Cari &amp; pilih barang yang diretur' +
           '<input id="rtCariBarang" type="search" placeholder="Ketik nama atau barcode barang..." autocomplete="off"><button type="button" class="tombol" id="btnScanRetur" style="margin-top:6px">Scan barcode</button><div id="rtScanPanel" hidden><div class="katalog-scan-frame"><video id="videoScanRetur" autoplay muted playsinline></video><span class="katalog-scan-line"></span></div><button type="button" class="tombol" id="btnTutupScanRetur">Tutup kamera</button></div>' +
           '<select id="rtPilihBarang" style="margin-top:6px">' + opsiBarang + '</select>' +
         '</label>' +
-        '<label>Jumlah retur (qty minus)<input id="rtQty" type="number" min="1" max="50" value="1"></label>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          '<label>Jumlah retur<input id="rtQty" type="number" min="1" max="50" value="1"></label>' +
+          '<label>Diskon item awal (jika ada)<div style="display:flex;gap:4px"><input id="rtDiskon" type="number" min="0" step="any" value="0" placeholder="0"><select id="rtDiskonTipe" style="width:65px"><option value="rp">Rp</option><option value="persen">%</option></select></div></label>' +
+        '</div>' +
+        '<div id="rtInfoBersih" class="redup kecil" style="font-weight:600;color:var(--utama)">Nilai retur bersih: Rp0</div>' +
         (sudahOwner
           ? '<p class="redup kecil" style="color:var(--utama)">✓ Login sebagai Owner (' + esc(pengguna.nama) + ').</p>'
           : '<label>Username Owner (Otorisasi)<input id="rtOwnerUser" autocomplete="off" required placeholder="Masukkan username owner"></label>' +
@@ -1256,67 +1263,98 @@ sel.value = cabangTransaksiAktif || '';
       '</div>',
       function (f) {
         $('#btnBatalReturTukar', f).onclick = tutupDialog;
-        var inpCari = $('#rtCariBarang', f);
-        var selBrg = $('#rtPilihBarang', f);
+        var inpCari = $('#rtCariBarang', f), selBrg = $('#rtPilihBarang', f);
+        var inpQty = $('#rtQty', f), inpDiskon = $('#rtDiskon', f);
+        var selDiskonTipe = $('#rtDiskonTipe', f), infoBersih = $('#rtInfoBersih', f);
+
+        function hitungPreviewRetur() {
+          var opt = selBrg.selectedOptions && selBrg.selectedOptions[0];
+          var harga = opt ? (Number(opt.dataset.harga) || 0) : 0;
+          var qty = Math.max(1, Math.min(50, Math.floor(Number(inpQty.value) || 1)));
+          inpQty.value = qty;
+          var bruto = harga * qty;
+          var valDisc = Math.max(0, Number(inpDiskon.value) || 0);
+          var disc = selDiskonTipe.value === 'persen' ? Math.round(bruto * Math.min(100, valDisc) / 100) : Math.min(bruto, valDisc);
+          var bersih = Math.max(0, bruto - disc);
+          infoBersih.textContent = 'Harga katalog: ' + rp(bruto) + (disc ? ' · Potongan: -' + rp(disc) : '') + ' · Nilai retur bersih: ' + rp(bersih);
+          return { qty: qty, harga: harga, disc: disc, bersih: bersih };
+        }
+
+        [selBrg, inpQty, inpDiskon, selDiskonTipe].forEach(function (el) {
+          el.addEventListener('input', hitungPreviewRetur);
+          el.addEventListener('change', hitungPreviewRetur);
+        });
+
         $('#btnScanRetur', f).onclick = function () {
           if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !('BarcodeDetector' in window)) return toast('Pemindai kamera tidak didukung. Gunakan scanner barcode fisik atau ketik kode.');
-          var panel=$('#rtScanPanel',f), video=$('#videoScanRetur',f),detector;
-          try{detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});}catch(err){return toast('Format barcode tidak didukung');}
-          panel.hidden=false; kasirScanActive=true;
-          $('#btnTutupScanRetur',f).onclick=function(){stopKasirScanner();panel.hidden=true;};
-          navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(function(stream){if(!kasirScanActive){stream.getTracks().forEach(function(t){t.stop();});return;}kasirScanStream=stream;video.srcObject=stream;return video.play();}).then(function(){
-            function deteksiRetur(){if(!kasirScanActive||!video||!video.srcObject)return;detector.detect(video).then(function(hasil){if(hasil&&hasil.length&&kasirScanActive){var kode=String(hasil[0].rawValue||'').trim();if(kode){stopKasirScanner();panel.hidden=true;inpCari.value=kode;inpCari.dispatchEvent(new Event('input'));var match=D.produk.find(function(p){return String(p.barcode||'').trim()===kode||String(p.kode_barang||'').trim()===kode;});if(match)selBrg.value=String(match.id);toast(match?'Barang retur dipilih: '+match.nama:'Barcode terbaca, pilih hasil barang.');return;}}if(kasirScanActive)setTimeout(deteksiRetur,180);}).catch(function(){if(kasirScanActive)setTimeout(deteksiRetur,300);});}deteksiRetur();
-          }).catch(function(err){stopKasirScanner();panel.hidden=true;toast(err&&err.name==='NotAllowedError'?'Izin kamera ditolak.':'Kamera gagal dibuka.');});
+          var panel = $('#rtScanPanel', f), video = $('#videoScanRetur', f), detector;
+          try { detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'] }); } catch (err) { return toast('Format barcode tidak didukung'); }
+          panel.hidden = false; kasirScanActive = true;
+          $('#btnTutupScanRetur', f).onclick = function () { stopKasirScanner(); panel.hidden = true; };
+          navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (stream) {
+            if (!kasirScanActive) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+            kasirScanStream = stream; video.srcObject = stream; return video.play();
+          }).then(function () {
+            function deteksiRetur() {
+              if (!kasirScanActive || !video || !video.srcObject) return;
+              detector.detect(video).then(function (hasil) {
+                if (hasil && hasil.length && kasirScanActive) {
+                  var kode = String(hasil[0].rawValue || '').trim();
+                  if (kode) {
+                    stopKasirScanner(); panel.hidden = true; inpCari.value = kode; inpCari.dispatchEvent(new Event('input'));
+                    var match = D.produk.find(function (p) { return String(p.barcode || '').trim() === kode || String(p.kode_barang || '').trim() === kode; });
+                    if (match) { selBrg.value = String(match.id); hitungPreviewRetur(); }
+                    toast(match ? 'Barang retur dipilih: ' + match.nama : 'Barcode terbaca, pilih hasil barang.');
+                    return;
+                  }
+                }
+                if (kasirScanActive) setTimeout(deteksiRetur, 180);
+              }).catch(function () { if (kasirScanActive) setTimeout(deteksiRetur, 300); });
+            }
+            deteksiRetur();
+          }).catch(function (err) { stopKasirScanner(); panel.hidden = true; toast(err && err.name === 'NotAllowedError' ? 'Izin kamera ditolak.' : 'Kamera gagal dibuka.'); });
         };
+
         inpCari.oninput = function () {
           var q = inpCari.value.trim().toLowerCase();
-          var filtered = D.produk.filter(function (p) {
-            return !q || [p.nama, p.barcode, p.kode_barang, p.id].join(' ').toLowerCase().indexOf(q) >= 0;
-          });
-          selBrg.innerHTML = filtered.length
-            ? filtered.map(function (p) {
-                var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
-                return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>';
-              }).join('')
-            : '<option value="">-- Barang tidak ditemukan --</option>';
+          var filtered = D.produk.filter(function (p) { return !q || [p.nama, p.barcode, p.kode_barang, p.id].join(' ').toLowerCase().indexOf(q) >= 0; });
+          selBrg.innerHTML = filtered.length ? filtered.map(function (p) {
+            var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
+            return '<option value="' + esc(p.id) + '" data-harga="' + hrg + '">' + esc(p.nama) + ' (' + rp(hrg) + ')</option>';
+          }).join('') : '<option value="">-- Barang tidak ditemukan --</option>';
+          hitungPreviewRetur();
         };
 
         $('#btnTambahItemRetur', f).onclick = function () {
-          var pid = selBrg.value;
-          var p = D.produk.find(function (x) { return String(x.id) === String(pid); });
+          var pid = selBrg.value, p = D.produk.find(function (x) { return String(x.id) === String(pid); });
           if (!p) return toast('Pilih barang yang diretur terlebih dahulu.');
-          var qtyRet = Math.max(1, Math.floor(Number($('#rtQty', f).value) || 1));
+          var hasil = hitungPreviewRetur();
           if (!sudahOwner) {
-            var uOwner = $('#rtOwnerUser', f).value.trim();
-            var pOwner = $('#rtOwnerPass', f).value;
+            var uOwner = $('#rtOwnerUser', f).value.trim(), pOwner = $('#rtOwnerPass', f).value;
             if (!uOwner || !pOwner) return toast('Username dan Password Owner wajib diisi.');
             otorisasiReturAktif = { username: uOwner, password: pOwner };
-          } else {
-            otorisasiReturAktif = { username: pengguna.username, password: '' };
-          }
-          var harga = p.varian && p.varian[0] ? p.varian[0].harga : 0;
+          } else otorisasiReturAktif = { username: pengguna.username, password: '' };
+
           var ada = keranjang.find(function (i) { return String(i.pid) === String(p.id) && i.is_retur; });
           if (ada) {
-            ada.qty -= qtyRet;
+            var brutoLama = Math.abs(Number(ada.qty) || 0) * Math.max(0, Number(ada.harga) || 0);
+            ada.qty -= hasil.qty;
+            ada.diskon_item = Math.min(brutoLama + hasil.qty * hasil.harga, (Number(ada.diskon_item) || 0) + hasil.disc);
           } else {
             keranjang.push({
-              pid: p.id,
-              nama: p.nama,
-              varian: 'Retur (transaksi)',
-              harga: harga,
-              qty: -qtyRet,
-              is_retur: true
+              pid: p.id, nama: p.nama, varian: 'Retur (transaksi)', harga: hasil.harga,
+              qty: -hasil.qty, diskon_item: hasil.disc, diskon_tipe: selDiskonTipe.value,
+              diskon_nilai: Math.max(0, Number(inpDiskon.value) || 0), is_retur: true
             });
           }
-          renderKeranjang();
-          tutupDialog();
-          toast('Barang retur (-' + qtyRet + ') ditambahkan. Masukkan barang pengganti minimal ' + rp(harga * qtyRet) + '.');
+          renderKeranjang(); tutupDialog();
+          toast('Barang retur (-' + hasil.qty + ') ditambahkan. Masukkan barang pengganti minimal ' + rp(hasil.bersih) + '.');
         };
+        hitungPreviewRetur();
       }
     );
   }
 
-  
   function dialogBayar() {
     var h = hitung();
     var cepat = [h.total, Math.ceil(h.total / 5000) * 5000, Math.ceil(h.total / 10000) * 10000, Math.ceil(h.total / 50000) * 50000, 100000]
@@ -1400,8 +1438,8 @@ sel.value = cabangTransaksiAktif || '';
     });
     if (stokTidakCukup) return toast('Stok ' + stokTidakCukup.nama + ' tidak cukup. Muat ulang stok cabang sebelum membayar.');
     var cfgCetakOtomatis = pengaturanPrinter();
-    var jendelaCetakOtomatis = cfgCetakOtomatis.autoCetak ? window.open('about:blank', '_blank') : null;
-    if (cfgCetakOtomatis.autoCetak && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
+    var jendelaCetakOtomatis = (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi === 'usb_wifi') ? window.open('about:blank', '_blank') : null;
+    if (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi === 'usb_wifi' && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
     D.nomor = (D.nomor || 0) + 1;
     var clientId = 'KPG-' + uid() + '-' + w.getTime();
     var trx = { id: noTrx(w, D.nomor), waktu: w.toISOString(), kasir: pengguna.nama, id_user: pengguna.id_user || '',
@@ -1477,34 +1515,45 @@ sel.value = cabangTransaksiAktif || '';
     // Stok lokal sudah dikurangi di atas. Jangan menarik stok server sebelum syncPush ACK,
     // karena respons server yang masih lama dapat menimpa pengurangan lokal sementara.
     renderPOS();
-    if (jendelaCetakOtomatis) cetak(trx, jendelaCetakOtomatis);
+    if (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi !== 'none') cetak(trx, jendelaCetakOtomatis);
   }
 
-  // ---------- Cetak struk melalui dialog printer perangkat ----------
+  // ---------- Cetak struk & metode koneksi printer ----------
+  // Bluetooth Classic (SPP) tidak dapat diakses langsung dari Web Bluetooth/GATT.
+  // RPP02N memerlukan konektor Bluetooth Classic/native Android; USB/Wi-Fi memakai dialog OS.
   function pengaturanPrinter() {
-    var cfg = { lebar: '58', autoCetak: false };
+    var cfg = { koneksi: 'usb_wifi', lebar: '58', autoCetak: false, namaBt: '' };
     try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('kpg-printer-settings-v1') || '{}')); } catch (e) {}
-    if (['58','80','A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
+    if (['none', 'bluetooth', 'usb_wifi'].indexOf(String(cfg.koneksi)) < 0) cfg.koneksi = 'usb_wifi';
+    if (['58', '80', 'A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
     return cfg;
   }
   function simpanPengaturanPrinter(cfg) {
     try { localStorage.setItem('kpg-printer-settings-v1', JSON.stringify(cfg)); } catch (e) {}
   }
   function cetak(trx, targetWindow) {
-    // targetWindow disiapkan dari aksi klik checkout agar tidak diblokir browser.
+    var cfg = pengaturanPrinter();
+    if (cfg.koneksi === 'none') {
+      if (targetWindow && !targetWindow.closed) targetWindow.close();
+      return toast('Mode Tidak ada printer aktif. Struk tidak dicetak.');
+    }
+    if (cfg.koneksi === 'bluetooth') {
+      if (targetWindow && !targetWindow.closed) targetWindow.close();
+      return toast('Bluetooth Classic belum tersedia di browser web. Untuk RPP02N gunakan integrasi Android Bluetooth Classic/Cleanter atau pilih USB/Wi-Fi.');
+    }
     var win = targetWindow || window.open('', '_blank');
     if (!win) return toast('Jendela cetak diblokir. Izinkan pop-up untuk aplikasi Kasir Gravion.');
-    var cfg = pengaturanPrinter(), lebar = cfg.lebar || '58';
-    var mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
+    var lebar = cfg.lebar || '58', mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
     var toko = D.toko || {};
-    function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+    function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function rpCetak(v) { return rp(Number(v) || 0); }
-    var rows = (trx.items || []).map(function(i) {
+    var rows = (trx.items || []).map(function (i) {
       var nama = String(i.nama || 'Barang') + (i.varian ? ' (' + i.varian + ')' : '');
       if (i.catatan) nama += ' - ' + i.catatan;
-      var bruto = Number(i.qty || 0) * Number(i.harga || 0);
-      var disc = Math.max(0, Number(i.diskon_item || 0));
-      return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bruto)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
+      var bruto = Math.abs(Number(i.qty || 0) * Number(i.harga || 0));
+      var disc = Math.min(bruto, Math.max(0, Number(i.diskon_item || 0)));
+      var bersih = Math.max(0, bruto - disc);
+      return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bersih)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
     }).join('');
     var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Struk ' + htm(trx.id) + '</title><style>' +
       '@page{size:' + (lebar === 'A4' ? 'A4' : 'auto') + ';margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#000;margin:0 auto;width:' + mm + ';max-width:100%;padding:0 1mm}.center{text-align:center}.bold{font-weight:700}.line{border-top:1px dashed #000;margin:7px 0}.baris{display:flex;justify-content:space-between;gap:6px}.nama{font-weight:600;overflow-wrap:anywhere}.item{margin:5px 0}.total{font-size:15px;font-weight:700}.foot{margin-top:8px;text-align:center;overflow-wrap:anywhere}@media print{body{width:' + mm + ';max-width:100%}}</style></head><body>' +
@@ -1512,9 +1561,9 @@ sel.value = cabangTransaksiAktif || '';
       '<div>No: ' + htm(trx.id) + '</div><div>' + htm(fmtWaktu(trx.waktu)) + '</div><div>Kasir: ' + htm(trx.kasir || '-') + '</div><div class="line"></div>' + rows + '<div class="line"></div>' +
       '<div class="baris"><span>Subtotal</span><span>' + htm(rpCetak(trx.subtotal)) + '</span></div>' + (Number(trx.diskon || 0) ? '<div class="baris"><span>Diskon</span><span>-' + htm(rpCetak(trx.diskon)) + '</span></div>' : '') +
       '<div class="baris total"><span>TOTAL</span><span>' + htm(rpCetak(trx.total)) + '</span></div><div class="baris"><span>' + htm(String(trx.metode || '').toUpperCase()) + '</span><span>' + htm(rpCetak(trx.bayar)) + '</span></div>' + (trx.metode === 'tunai' ? '<div class="baris"><span>Kembali</span><span>' + htm(rpCetak(trx.kembali)) + '</span></div>' : '') +
-      '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\/script></body></html>';
+      '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\\/script></body></html>';
     win.document.open(); win.document.write(html); win.document.close();
-    toast('Pilih printer dan ukuran kertas pada dialog cetak perangkat.');
+    toast('Pilih printer USB / Wi-Fi pada dialog cetak perangkat.');
   }
   // ---------- Kelola produk (server GAS, per cabang) ----------
   var cabangKatalogAktif = '';
@@ -2539,7 +2588,67 @@ sel.value = cabangTransaksiAktif || '';
       box.textContent = 'Daftar pengguna berhasil dimuat (' + userOwnerCache.length + ').';
     });
   }
-  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var section=$('#hal-atur');if(section){var panel=$('#panelPrinterSettings');if(!panel){panel=document.createElement('div');panel.id='panelPrinterSettings';panel.className='panel';panel.innerHTML='<h3>Pengaturan Printer</h3><p class="redup kecil">Pilih ukuran kertas dan cara cetak untuk perangkat ini. Printer dipilih melalui dialog sistem; browser tidak mengizinkan aplikasi web mengunci printer tertentu secara diam-diam.</p><label>Ukuran kertas<select id="pilihLebarPrinter" class="cari-lebar"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label><label style="display:flex;align-items:center;gap:9px;margin-top:12px"><input type="checkbox" id="chkAutoCetakPrinter" style="width:auto"> Cetak otomatis setelah transaksi selesai</label><p class="redup kecil">Jika aktif, dialog cetak perangkat langsung dibuka setelah pembayaran. Pilih printer pada dialog sistem. Pengaturan tersimpan hanya di perangkat ini.</p><div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes dialog printer</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';var anchor=section.querySelector('.dua-kolom');if(anchor)anchor.parentNode.insertBefore(panel,anchor);else section.appendChild(panel);}var cfg=pengaturanPrinter(),sel=$('#pilihLebarPrinter'),auto=$('#chkAutoCetakPrinter');if(sel)sel.value=cfg.lebar||'58';if(auto)auto.checked=!!cfg.autoCetak;var save=$('#btnSimpanPrinter');if(save)save.onclick=function(){var value=$('#pilihLebarPrinter').value;simpanPengaturanPrinter({lebar:value,autoCetak:!!($('#chkAutoCetakPrinter')&&$('#chkAutoCetakPrinter').checked)});$('#statusPrinter').textContent='Pengaturan printer tersimpan di perangkat ini.';toast('Pengaturan printer disimpan.');};var test=$('#btnTesPrinter');if(test)test.onclick=function(){var w=window.open('','_blank');if(!w)return toast('Izinkan pop-up untuk membuka dialog cetak.');w.document.write('<!doctype html><html><body style="font:14px Arial;padding:20px"><h2>Tes Printer Gravion</h2><p>Jika dialog cetak muncul, pilih printer yang ingin digunakan.</p><p>Ukuran kertas: '+String(cfg.lebar)+' mm</p><script>window.onload=function(){setTimeout(function(){window.print()},200)};</script></body></html>');w.document.close();};}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile'||el.id==='panelPrinterSettings')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
+  function renderAtur() {
+    var owner = isOwner();
+    var f = $('#formToko');
+    if (f) ['nama', 'alamat', 'telp', 'footer', 'rekening'].forEach(function (k) { f.elements[k].value = D.toko[k] || ''; });
+    var section = $('#hal-atur');
+    if (section) {
+      var panel = $('#panelPrinterSettings');
+      if (!panel) {
+        panel = document.createElement('div'); panel.id = 'panelPrinterSettings'; panel.className = 'panel';
+        panel.innerHTML = '<h3>Pengaturan Printer</h3>' +
+          '<p class="redup kecil">Pengaturan tersimpan pada perangkat ini. USB/Wi-Fi memakai dialog cetak sistem. Bluetooth Classic memerlukan dukungan aplikasi Android atau konektor khusus; browser web biasa tidak menjamin koneksi langsung ke RPP02N.</p>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+            '<label>Koneksi printer<select id="pilihKoneksiPrinter"><option value="bluetooth">Bluetooth (perlu integrasi perangkat)</option><option value="usb_wifi">USB / Wi-Fi (Dialog Sistem)</option><option value="none">Tidak ada printer</option></select></label>' +
+            '<label id="wrapLebarPrinter">Ukuran kertas<select id="pilihLebarPrinter"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label>' +
+          '</div>' +
+          '<div id="wrapBtPrinter" hidden style="margin-top:10px;padding:10px;border:1px solid var(--garis);border-radius:10px"><div class="kecil">Untuk RPP02N Bluetooth Classic, gunakan konektor Android Bluetooth Classic/Cleanter. Mode Bluetooth di web ini belum mengirim data cetak.</div></div>' +
+          '<label id="wrapAutoCetakPrinter" style="display:flex;align-items:center;gap:9px;margin-top:12px"><input type="checkbox" id="chkAutoCetakPrinter" style="width:auto"> Cetak otomatis setelah transaksi selesai</label>' +
+          '<div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol utama" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes cetak</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';
+        var anchor = section.querySelector('.dua-kolom');
+        if (anchor) anchor.parentNode.insertBefore(panel, anchor); else section.appendChild(panel);
+      }
+      var cfg = pengaturanPrinter(), selKoneksi = $('#pilihKoneksiPrinter'), selLebar = $('#pilihLebarPrinter');
+      var auto = $('#chkAutoCetakPrinter'), wrapBt = $('#wrapBtPrinter'), wrapLebar = $('#wrapLebarPrinter'), wrapAuto = $('#wrapAutoCetakPrinter');
+      function segarkanTampilanPrinter() {
+        var mode = selKoneksi.value;
+        wrapBt.hidden = mode !== 'bluetooth';
+        wrapLebar.style.display = mode === 'none' ? 'none' : '';
+        wrapAuto.style.display = mode === 'none' ? 'none' : 'flex';
+      }
+      if (selKoneksi) selKoneksi.value = cfg.koneksi || 'usb_wifi';
+      if (selLebar) selLebar.value = cfg.lebar || '58';
+      if (auto) auto.checked = !!cfg.autoCetak;
+      if (selKoneksi) selKoneksi.onchange = segarkanTampilanPrinter;
+      segarkanTampilanPrinter();
+      var save = $('#btnSimpanPrinter');
+      if (save) save.onclick = function () {
+        var koneksi = selKoneksi.value;
+        simpanPengaturanPrinter({ koneksi: koneksi, lebar: selLebar.value, autoCetak: koneksi !== 'none' && !!auto.checked, namaBt: cfg.namaBt || '' });
+        $('#statusPrinter').textContent = 'Pengaturan printer tersimpan di perangkat ini.';
+        toast('Pengaturan printer disimpan.');
+      };
+      var test = $('#btnTesPrinter');
+      if (test) test.onclick = function () {
+        var koneksi = selKoneksi.value;
+        if (koneksi === 'none') return toast('Mode Tidak ada printer dipilih.');
+        if (koneksi === 'bluetooth') return toast('Mode Bluetooth dipilih. Konektor Bluetooth Classic perangkat belum tersedia.');
+        var dummy = { id: 'TES-0001', waktu: new Date().toISOString(), kasir: pengguna ? pengguna.nama : 'Kasir', items: [{ nama: 'Tes Cetak Struk', qty: 1, harga: 10000 }], subtotal: 10000, diskon: 0, total: 10000, metode: 'tunai', bayar: 10000, kembali: 0 };
+        cetak(dummy);
+      };
+    }
+    var panelAudit = $('#panelAuditOwner'); if (panelAudit) panelAudit.hidden = !owner;
+    var panelUser = $('#panelUserOwner'); if (panelUser) panelUser.hidden = !owner;
+    if (owner) muatDaftarUserOwner();
+    else if (section) {
+      section.querySelectorAll('.dua-kolom, .panel').forEach(function (el) {
+        if (el.id === 'panelAkunMobile' || el.id === 'panelPrinterSettings') return;
+        var keep = el.querySelector('#btnSyncManual'); el.hidden = !keep;
+      });
+      var profil = $('#formToko'); if (profil) profil.closest('.panel').hidden = true;
+    }
+  }
 
   function eksporProdukCSV() {
     var rows = [['nama', 'kategori', 'stok', 'varian']].concat(D.produk.map(function (p) { return [p.nama, p.kategori, p.stok, p.varian.map(function (v) { return v.nama + ':' + v.harga; }).join('|')]; }));
