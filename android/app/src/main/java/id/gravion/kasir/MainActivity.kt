@@ -2,9 +2,14 @@ package id.gravion.kasir
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -15,10 +20,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
@@ -31,10 +41,73 @@ class MainActivity : ComponentActivity() {
 
     private inner class AndroidBridge {
         @JavascriptInterface
-        fun onPageChanged(page: String) {
-            runOnUiThread {
+        fun onPageChanged(page: String) { }
+
+        @JavascriptInterface
+        fun saveReceiptImage(dataUrl: String, fileName: String) {
+            try {
+                val bytes = decodePng(dataUrl)
+                val safeName = safeFileName(fileName)
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Gravion")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                }
+                val resolver = contentResolver
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val uri = resolver.insert(collection, values)
+                    ?: throw IllegalStateException("Tidak dapat membuat file di Galeri")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Tidak dapat menulis gambar")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                }
+                runOnUiThread { Toast.makeText(this@MainActivity, "Struk tersimpan di Galeri > Gravion", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Gagal menyimpan struk: ${e.message}", Toast.LENGTH_LONG).show() }
             }
         }
+
+        @JavascriptInterface
+        fun shareReceiptImage(dataUrl: String, fileName: String, caption: String) {
+            try {
+                val bytes = decodePng(dataUrl)
+                val dir = File(cacheDir, "shared_receipts").apply { mkdirs() }
+                val file = File(dir, safeFileName(fileName))
+                FileOutputStream(file).use { it.write(bytes) }
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
+                    clipData = android.content.ClipData.newUri(contentResolver, "Gambar struk", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runOnUiThread {
+                    startActivity(Intent.createChooser(send, "Bagikan gambar struk"))
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Gagal membagikan struk: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun decodePng(dataUrl: String): ByteArray {
+        val encoded = dataUrl.substringAfter("base64,", "")
+        require(encoded.isNotBlank()) { "Data gambar tidak valid" }
+        return android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+    }
+
+    private fun safeFileName(value: String): String {
+        val cleaned = value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        return (if (cleaned.endsWith(".png", true)) cleaned else "$cleaned.png")
+            .ifBlank { "Struk-Gravion.png" }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -49,17 +122,13 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
-            ): Boolean {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 return uri.scheme != "https" || uri.host != appHost
             }
-
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
-                if (view === webView) installPageObserver(view)
+                if (view === webView && Uri.parse(url).host == appHost) installPageObserver(view)
             }
         }
     }
@@ -67,8 +136,43 @@ class MainActivity : ComponentActivity() {
     private fun installPageObserver(view: WebView) {
         val script = """
             (function() {
-              if (window.__gravionAndroidNavInstalled) return;
-              window.__gravionAndroidNavInstalled = true;
+              if (window.__gravionAndroidHooksInstalled) return;
+              window.__gravionAndroidHooksInstalled = true;
+              window.__gravionReceiptDataUrl = '';
+              window.__gravionReceiptName = 'Struk-Gravion.png';
+              function captureReceipt() {
+                document.querySelectorAll('img').forEach(function(img) {
+                  var src = img.getAttribute('src') || '';
+                  if (src.indexOf('data:image/png;base64,') === 0) {
+                    window.__gravionReceiptDataUrl = src;
+                    var alt = img.getAttribute('alt') || 'Struk-Gravion';
+                    window.__gravionReceiptName = alt.replace(/^Gambar /i, '').replace(/^Struk /i, 'Struk-') + '.png';
+                  }
+                });
+              }
+              document.addEventListener('click', function(e) {
+                var el = e.target && e.target.closest ? e.target.closest('button') : null;
+                if (!el) return;
+                var id = el.id || '';
+                if (id !== 'btnUnduhStrukImg' && id !== 'btnShareFileWa' && id !== 'btnKirimWaSekarang') return;
+                captureReceipt();
+                var data = window.__gravionReceiptDataUrl;
+                if (!data || !window.GravionAndroid) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                var name = window.__gravionReceiptName || 'Struk-Gravion.png';
+                if (id === 'btnUnduhStrukImg') {
+                  window.GravionAndroid.saveReceiptImage(data, name);
+                } else {
+                  var phone = document.getElementById('waNoHp');
+                  var caption = 'Struk transaksi Gravion' + (phone && phone.value ? ' untuk ' + phone.value : '');
+                  window.GravionAndroid.shareReceiptImage(data, name, caption);
+                }
+              }, true);
+              var observer = new MutationObserver(captureReceipt);
+              observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['src']});
+              captureReceipt();
               function report() {
                 var active = document.querySelector('.nav.aktif[data-hal]');
                 var page = active ? active.getAttribute('data-hal') : 'kasir';
@@ -79,9 +183,7 @@ class MainActivity : ComponentActivity() {
                 if (nav) setTimeout(report, 80);
               }, true);
               var app = document.getElementById('aplikasi') || document.body;
-              new MutationObserver(report).observe(app, {
-                subtree: true, attributes: true, attributeFilter: ['class']
-              });
+              new MutationObserver(report).observe(app, {subtree:true, attributes:true, attributeFilter:['class']});
               report();
             })();
         """.trimIndent()
@@ -91,82 +193,51 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Beri ruang aman untuk status bar, notch, dan navigation bar Android.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.rgb(18, 24, 32)
         window.navigationBarColor = Color.rgb(18, 24, 32)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
-
         root = FrameLayout(this)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-
         webView = WebView(this)
         configureWebView(webView)
         webView.webChromeClient = createMainChromeClient()
-        root.addView(webView, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-
+        root.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-
-        if (savedInstanceState == null) {
-            webView.loadUrl(appUrl)
-        } else {
-            webView.restoreState(savedInstanceState)
-        }
+        if (savedInstanceState == null) webView.loadUrl(appUrl) else webView.restoreState(savedInstanceState)
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun createMainChromeClient(): WebChromeClient {
-        return object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
-                    if (request.origin.host != appHost || allowed.isEmpty()) {
-                        request.deny()
-                    } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(allowed.toTypedArray())
-                    } else {
-                        pendingCameraRequest?.deny()
-                        pendingCameraRequest = request
-                        requestPermissions(arrayOf(Manifest.permission.CAMERA), cameraRequestCode)
-                    }
+    private fun createMainChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest) {
+            runOnUiThread {
+                val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                if (request.origin.host != appHost || allowed.isEmpty()) request.deny()
+                else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(allowed.toTypedArray())
+                else {
+                    pendingCameraRequest?.deny()
+                    pendingCameraRequest = request
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), cameraRequestCode)
                 }
             }
-
-            override fun onCreateWindow(
-                view: WebView,
-                isDialog: Boolean,
-                isUserGesture: Boolean,
-                resultMsg: android.os.Message
-            ): Boolean {
-                if (printWebView != null) closePrintWindow()
-                val child = WebView(this@MainActivity)
-                configureWebView(child)
-                child.webChromeClient = object : WebChromeClient() {
-                    override fun onCloseWindow(window: WebView) {
-                        closePrintWindow()
-                    }
-                }
-                printWebView = child
-                root.addView(child, FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                ))
-                child.bringToFront()
-                val transport = resultMsg.obj as WebView.WebViewTransport
-                transport.webView = child
-                resultMsg.sendToTarget()
-                return true
+        }
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+            if (printWebView != null) closePrintWindow()
+            val child = WebView(this@MainActivity)
+            configureWebView(child)
+            child.webChromeClient = object : WebChromeClient() {
+                override fun onCloseWindow(window: WebView) { closePrintWindow() }
             }
+            printWebView = child
+            root.addView(child, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            child.bringToFront()
+            (resultMsg.obj as WebView.WebViewTransport).webView = child
+            resultMsg.sendToTarget()
+            return true
         }
     }
 
@@ -177,11 +248,8 @@ class MainActivity : ComponentActivity() {
             val request = pendingCameraRequest
             pendingCameraRequest = null
             if (request != null) {
-                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                } else {
-                    request.deny()
-                }
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                else request.deny()
             }
         }
     }
@@ -207,19 +275,11 @@ class MainActivity : ComponentActivity() {
             if (child.canGoBack()) child.goBack() else closePrintWindow()
             return
         }
-        if (this::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
-        }
+        if (this::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
-        printWebView?.let {
-            root.removeView(it)
-            it.destroy()
-            printWebView = null
-        }
+        printWebView?.let { root.removeView(it); it.destroy(); printWebView = null }
         if (this::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
