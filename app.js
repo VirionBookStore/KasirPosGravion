@@ -1616,7 +1616,7 @@ sel.value = cabangTransaksiAktif || '';
   function buatGambarStrukCanvas(trx) {
     return new Promise(function (resolve) {
       var toko = D.toko || {};
-      var W = 540, pad = 28, lh = 26;
+      var W = 540, pad = 28, lh = 28;
       var items = trx.items || [];
 
       function bungkusTeks(ctx, teks, maxW) {
@@ -1631,18 +1631,30 @@ sel.value = cabangTransaksiAktif || '';
       }
 
       var tmp = document.createElement('canvas').getContext('2d');
-      tmp.font = '600 20px Arial, sans-serif';
-      var totalBarisItem = 0;
+      tmp.font = '600 19px Arial, sans-serif';
+      var barisItem = [];
       items.forEach(function (it) {
         var nm = String(it.nama || 'Barang') + (it.varian && it.varian !== 'Reguler' ? ' (' + it.varian + ')' : '');
-        totalBarisItem += bungkusTeks(tmp, nm, W - pad * 2).length + 1 + (Number(it.diskon_item || 0) > 0 ? 1 : 0);
+        if (it.catatan) nm += ' - ' + it.catatan;
+        var lines = bungkusTeks(tmp, nm, W - pad * 2);
+        barisItem.push({ it: it, lines: lines });
       });
 
       function gambarDenganLogo(imgLogo) {
-        var logoH = imgLogo ? 84 : 0;
-        var H = 310 + logoH + (totalBarisItem * lh) + (Number(trx.diskon || 0) ? lh : 0) + (trx.metode === 'tunai' ? lh : 0);
+        var logoH = imgLogo ? 96 : 0;
+        var headerH = 36 + logoH + (toko.nama ? 30 : 0) + (toko.alamat ? 26 : 0) + (toko.telp ? 26 : 0);
+        var metaH = 28 + (3 * 25) + 28;
+        var itemsH = barisItem.reduce(function (tot, b) {
+          var disc = Math.max(0, Number(b.it.diskon_item || 0));
+          return tot + (b.lines.length * 25) + lh + (disc ? lh : 0) + 6;
+        }, 0);
+        var summaryH = 28 + lh + (Number(trx.diskon || 0) ? lh : 0) + (lh + 4) + lh + (trx.metode === 'tunai' ? lh : 0);
+        var footerH = 32 + 48;
+        var H = headerH + metaH + itemsH + summaryH + footerH;
+
         var canvas = document.createElement('canvas');
-        canvas.width = W; canvas.height = H;
+        canvas.width = W;
+        canvas.height = H;
         var ctx = canvas.getContext('2d');
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, W, H);
@@ -1650,17 +1662,17 @@ sel.value = cabangTransaksiAktif || '';
         var y = 32;
 
         if (imgLogo) {
-          var r = Math.min(80 / imgLogo.width, 80 / imgLogo.height);
+          var r = Math.min(82 / imgLogo.width, 82 / imgLogo.height);
           var lw = Math.round(imgLogo.width * r), lhImg = Math.round(imgLogo.height * r);
           ctx.drawImage(imgLogo, Math.round((W - lw) / 2), y, lw, lhImg);
-          y += lhImg + 14;
+          y += lhImg + 18;
         }
 
         ctx.textAlign = 'center';
         if (toko.nama) { ctx.font = 'bold 24px Arial, sans-serif'; ctx.fillText(toko.nama, W / 2, y); y += 28; }
         ctx.font = '18px Arial, sans-serif';
-        if (toko.alamat) { ctx.fillText(toko.alamat, W / 2, y); y += 24; }
-        if (toko.telp) { ctx.fillText(toko.telp, W / 2, y); y += 24; }
+        if (toko.alamat) { ctx.fillText(toko.alamat, W / 2, y); y += 25; }
+        if (toko.telp) { ctx.fillText(toko.telp, W / 2, y); y += 25; }
 
         function garisPutus() {
           y += 6;
@@ -1668,10 +1680,10 @@ sel.value = cabangTransaksiAktif || '';
           ctx.setLineDash([6, 4]);
           ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.strokeStyle = '#444'; ctx.stroke();
           ctx.restore();
-          y += 22;
+          y += 24;
         }
         function lr(kiri, kanan, bold) {
-          ctx.font = (bold ? 'bold ' : '') + '19px Arial, sans-serif';
+          ctx.font = (bold ? 'bold 20px' : '19px') + ' Arial, sans-serif';
           ctx.textAlign = 'left'; ctx.fillText(String(kiri), pad, y);
           ctx.textAlign = 'right'; ctx.fillText(String(kanan), W - pad, y);
           y += lh;
@@ -1679,20 +1691,21 @@ sel.value = cabangTransaksiAktif || '';
 
         garisPutus();
         ctx.textAlign = 'left'; ctx.font = '18px Arial, sans-serif';
-        ctx.fillText('No    : ' + trx.id, pad, y); y += 24;
-        ctx.fillText('Waktu : ' + fmtWaktu(trx.waktu), pad, y); y += 24;
-        ctx.fillText('Kasir : ' + (trx.kasir || '-'), pad, y); y += 16;
+        ctx.fillText('No    : ' + trx.id, pad, y); y += 25;
+        ctx.fillText('Waktu : ' + fmtWaktu(trx.waktu), pad, y); y += 25;
+        ctx.fillText('Kasir : ' + (trx.kasir || '-'), pad, y); y += 14;
         garisPutus();
 
-        items.forEach(function (it) {
-          var nm = String(it.nama || 'Barang') + (it.varian && it.varian !== 'Reguler' ? ' (' + it.varian + ')' : '');
+        barisItem.forEach(function (b) {
+          var it = b.it;
           var bruto = Number(it.qty || 0) * Number(it.harga || 0);
           var disc = Math.max(0, Number(it.diskon_item || 0));
           ctx.font = '600 19px Arial, sans-serif';
           ctx.textAlign = 'left';
-          bungkusTeks(ctx, nm, W - pad * 2).forEach(function (b) { ctx.fillText(b, pad, y); y += 24; });
+          b.lines.forEach(function (line) { ctx.fillText(line, pad, y); y += 25; });
           lr(it.qty + ' x ' + rp(it.harga), (bruto < 0 ? '-' + rp(Math.abs(bruto)) : rp(bruto)), false);
           if (disc) lr('  Diskon item', '-' + rp(disc), false);
+          y += 6;
         });
 
         garisPutus();
@@ -1704,7 +1717,7 @@ sel.value = cabangTransaksiAktif || '';
         garisPutus();
 
         ctx.textAlign = 'center'; ctx.font = '18px Arial, sans-serif';
-        ctx.fillText(toko.footer || 'Terima kasih sudah belanja!', W / 2, y + 6);
+        ctx.fillText(toko.footer || 'Terima kasih sudah belanja!', W / 2, y + 4);
         resolve(canvas);
       }
 
@@ -1723,77 +1736,103 @@ sel.value = cabangTransaksiAktif || '';
   function tampilkanGambarStrukWa(trx) {
     buatGambarStrukCanvas(trx).then(function (canvas) {
       var dataUrl = canvas.toDataURL('image/png');
-      dialog(
-        '<h3>Struk Transaksi</h3>' +
-        '<div style="text-align:center;max-height:56vh;overflow:auto;border:1px solid var(--garis);border-radius:10px;padding:8px;background:#f5f5f5;margin:10px 0">' +
-          '<img src="' + dataUrl + '" alt="Gambar Struk" style="max-width:100%;height:auto;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.1)">' +
-        '</div>' +
-        '<div class="dlg-aksi" style="justify-content:space-between;flex-wrap:wrap;gap:8px">' +
-          '<button type="button" class="tombol" id="btnUnduhStrukImg">Simpan Gambar</button>' +
-          '<button type="button" class="tombol utama" id="btnBagikanStrukWa">Bagikan ke WhatsApp</button>' +
-          '<button type="button" class="tombol" value="ok">Tutup</button>' +
-        '</div>',
-        function (f) {
-          $('#btnUnduhStrukImg', f).onclick = function () {
-            var a = document.createElement('a');
-            a.href = dataUrl;
-            a.download = 'Struk-' + trx.id + '.png';
-            document.body.appendChild(a); a.click(); a.remove();
-            toast('Gambar struk disimpan.');
-          };
+      var fileStrukPromise = new Promise(function (res) {
+        canvas.toBlob(function (blob) {
+          res(blob ? new File([blob], 'Struk-' + trx.id + '.png', { type: 'image/png' }) : null);
+        }, 'image/png');
+      });
 
-          $('#btnBagikanStrukWa', f).onclick = function () {
-            dialog(
-              '<h3>Kirim Struk ke WhatsApp</h3>' +
-              '<p class="redup kecil">Masukkan nomor WhatsApp pelanggan untuk mengirimkan gambar struk.</p>' +
-              '<div class="form">' +
-                '<label>Nomor HP / WhatsApp<input id="waNoHp" type="tel" inputmode="numeric" placeholder="Contoh: 081234567890" required></label>' +
-              '</div>' +
-              '<div class="dlg-aksi">' +
-                '<button type="button" class="tombol" id="btnBatalWa">Batal</button>' +
-                '<button type="button" class="tombol utama" id="btnKirimWaSekarang">Kirim ke WhatsApp</button>' +
-              '</div>',
-              function (fw) {
-                var inpHp = $('#waNoHp', fw);
-                setTimeout(function () { inpHp.focus(); }, 60);
-                $('#btnBatalWa', fw).onclick = function () { tampilkanGambarStrukWa(trx); };
+      function bukaPratinjau() {
+        dialog(
+          '<h3>Struk Transaksi</h3>' +
+          '<div style="text-align:center;max-height:58vh;overflow:auto;border:1px solid var(--garis);border-radius:10px;padding:8px;background:#f5f5f5;margin:10px 0">' +
+            '<img src="' + dataUrl + '" alt="Gambar Struk" style="max-width:100%;height:auto;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.1)">' +
+          '</div>' +
+          '<div class="dlg-aksi" style="justify-content:space-between;flex-wrap:wrap;gap:8px">' +
+            '<button type="button" class="tombol" id="btnUnduhStrukImg">Simpan Gambar</button>' +
+            '<button type="button" class="tombol utama" id="btnBagikanStrukWa">Bagikan ke WhatsApp</button>' +
+            '<button type="button" class="tombol" id="btnTutupStrukImg">Tutup</button>' +
+          '</div>',
+          function (f) {
+            $('#btnTutupStrukImg', f).onclick = tutupDialog;
 
-                $('#btnKirimWaSekarang', fw).onclick = function () {
-                  var raw = inpHp.value.replace(/\D/g, '');
-                  if (raw.length < 9) return toast('Masukkan nomor HP WhatsApp yang valid.');
-                  var waNum = raw.startsWith('0') ? '62' + raw.slice(1) : (raw.startsWith('62') ? raw : '62' + raw);
+            $('#btnUnduhStrukImg', f).onclick = function () {
+              var a = document.createElement('a');
+              a.href = dataUrl;
+              a.download = 'Struk-' + trx.id + '.png';
+              document.body.appendChild(a); a.click(); a.remove();
+              toast('Gambar struk disimpan.');
+            };
 
-                  canvas.toBlob(function (blob) {
-                    var file = blob ? new File([blob], 'Struk-' + trx.id + '.png', { type: 'image/png' }) : null;
-                    var ringkasanWa = '*STRUK BELANJA - ' + ((D.toko && D.toko.nama) || 'Gravion BookStore') + '*\n' +
-                      'No: ' + trx.id + '\n' +
-                      'Total: *' + rp(trx.total) + '* (' + String(trx.metode || '').toUpperCase() + ')\n' +
-                      'Terima kasih sudah belanja!';
+            $('#btnBagikanStrukWa', f).onclick = function () {
+              dialog(
+                '<h3>Kirim Struk ke WhatsApp</h3>' +
+                '<p class="redup kecil">Masukkan nomor HP pelanggan (bisa diawali <b>08...</b> atau <b>628...</b>), atau kirim langsung gambar struk ke kontak WhatsApp.</p>' +
+                '<div class="form">' +
+                  '<label>Nomor HP / WhatsApp<input id="waNoHp" type="tel" inputmode="numeric" placeholder="Contoh: 087777666383"></label>' +
+                '</div>' +
+                '<div class="dlg-aksi" style="flex-wrap:wrap;gap:8px">' +
+                  '<button type="button" class="tombol" id="btnBatalWa">Kembali</button>' +
+                  '<button type="button" class="tombol" id="btnShareFileWa">Kirim Gambar (Pilih Kontak)</button>' +
+                  '<button type="button" class="tombol utama" id="btnKirimWaSekarang">Buka Chat WA</button>' +
+                '</div>',
+                function (fw) {
+                  var inpHp = $('#waNoHp', fw);
+                  setTimeout(function () { inpHp.focus(); }, 60);
+                  $('#btnBatalWa', fw).onclick = bukaPratinjau;
 
-                    // Salin gambar ke clipboard (desktop) & unduh otomatis agar siap ditempel di chat WA
-                    if (blob && navigator.clipboard && window.ClipboardItem) {
-                      try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); } catch (e) {}
-                    }
+                  var ringkasanWa = '*STRUK BELANJA - ' + ((D.toko && D.toko.nama) || 'Gravion BookStore') + '*\n' +
+                    'No: ' + trx.id + '\n' +
+                    'Total: *' + rp(trx.total) + '* (' + String(trx.metode || '').toUpperCase() + ')\n' +
+                    'Terima kasih sudah belanja!';
+
+                  // Opsi 1: Kirim file gambar struk langsung via menu Share Android ke aplikasi WhatsApp
+                  $('#btnShareFileWa', fw).onclick = function () {
+                    fileStrukPromise.then(function (file) {
+                      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+                        return navigator.share({
+                          files: [file],
+                          title: 'Struk ' + trx.id,
+                          text: ringkasanWa
+                        }).then(function () {
+                          bukaPratinjau();
+                        }).catch(function () {});
+                      }
+                      var a = document.createElement('a');
+                      a.href = dataUrl;
+                      a.download = 'Struk-' + trx.id + '.png';
+                      document.body.appendChild(a); a.click(); a.remove();
+                      toast('Gambar struk diunduh. Lampirkan dari galeri di WhatsApp.');
+                    });
+                  };
+
+                  // Opsi 2: Input nomor HP (087... otomatis jadi 6287...) lalu langsung buka aplikasi WhatsApp
+                  $('#btnKirimWaSekarang', fw).onclick = function () {
+                    var raw = inpHp.value.replace(/\D/g, '');
+                    if (raw.length < 9) return toast('Masukkan nomor HP WhatsApp yang valid (minimal 9 digit).');
+                    var waNum = raw.startsWith('0') ? '62' + raw.slice(1) : (raw.startsWith('62') ? raw : '62' + raw);
+
+                    // Unduh gambar struk otomatis agar siap dilampirkan di chat WA
                     var dl = document.createElement('a');
                     dl.href = dataUrl;
                     dl.download = 'Struk-' + trx.id + '.png';
                     document.body.appendChild(dl); dl.click(); dl.remove();
 
-                    // Jika perangkat mobile mendukung Web Share API file gambar, tawarkan share sheet langsung
-                    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-                      navigator.share({ files: [file], title: 'Struk ' + trx.id, text: ringkasanWa }).catch(function () {});
-                    }
+                    // Kembali ke tampilan pratinjau struk agar tidak terjebak saat kembali dari WA
+                    bukaPratinjau();
 
-                    tutupDialog();
-                    toast('Gambar struk disiapkan. Mengarahkan ke WhatsApp...');
-                    window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(ringkasanWa), '_blank');
-                  }, 'image/png');
-                };
-              }
-            );
-          };
-        }
-      );
+                    // Langsung panggil protokol aplikasi WhatsApp (whatsapp://send) tanpa lewat browser download
+                    var appUrl = 'whatsapp://send?phone=' + waNum + '&text=' + encodeURIComponent(ringkasanWa);
+                    window.location.href = appUrl;
+                  };
+                }
+              );
+            };
+          }
+        );
+      }
+
+      bukaPratinjau();
     });
   }
 
