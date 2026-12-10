@@ -1435,14 +1435,30 @@ sel.value = cabangTransaksiAktif || '';
         .join(' | ');
 
       var payload = {
-        client_id: clientId, no_nota: trx.id, waktu: trx.waktu, id_cabang: trx.id_cabang,
-        subtotal: trx.subtotal, diskon: trx.diskon, total: trx.total,
-        metode_bayar: String(metode || 'tunai').toUpperCase(), bayar: trx.bayar, kembali:
-        owner_username: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.username
-        owner_password: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.password
+        client_id: clientId,
+        no_nota: trx.id,
+        waktu: trx.waktu,
+        id_cabang: trx.id_cabang,
+        subtotal: trx.subtotal,
+        diskon: trx.diskon,
+        total: trx.total,
+        metode_bayar: String(metode || 'tunai').toUpperCase(),
+        bayar: trx.bayar,
+        kembali: trx.kembali,
+        owner_username: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.username : '',
+        owner_password: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.password : '',
         catatan: catatanGabungan,
-        items: trx.items.map(function (i) { return { id_barang: i.pid, nama_barang: i.nam
-    };
+        items: trx.items.map(function (i) {
+          return {
+            id_barang: i.pid,
+            nama_barang: i.nama,
+            varian: i.varian,
+            qty: i.qty,
+            harga: i.harga,
+            diskon_item: Number(i.diskon_item) || 0
+          };
+        })
+      };
     otorisasiReturAktif = null;
     var saved = simpan();
     if (window.KPGStorage) {
