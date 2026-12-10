@@ -7,7 +7,7 @@ var BERKAS = [
   './',
   './index.html',
   './style.css?v=branch-instant-ui-6',
-  './app.js?v=retur-diskon-printer-mode-1',
+  './app.js?v=retur-diskon-only-1',
   './storage.js',
   './api.js?v=1.2.5-user',
   './manifest.webmanifest',

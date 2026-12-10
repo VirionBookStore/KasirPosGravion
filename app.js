@@ -1438,8 +1438,8 @@ sel.value = cabangTransaksiAktif || '';
     });
     if (stokTidakCukup) return toast('Stok ' + stokTidakCukup.nama + ' tidak cukup. Muat ulang stok cabang sebelum membayar.');
     var cfgCetakOtomatis = pengaturanPrinter();
-    var jendelaCetakOtomatis = (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi === 'usb_wifi') ? window.open('about:blank', '_blank') : null;
-    if (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi === 'usb_wifi' && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
+    var jendelaCetakOtomatis = cfgCetakOtomatis.autoCetak ? window.open('about:blank', '_blank') : null;
+    if (cfgCetakOtomatis.autoCetak && !jendelaCetakOtomatis) toast('Cetak otomatis diblokir browser. Izinkan pop-up untuk aplikasi ini.');
     D.nomor = (D.nomor || 0) + 1;
     var clientId = 'KPG-' + uid() + '-' + w.getTime();
     var trx = { id: noTrx(w, D.nomor), waktu: w.toISOString(), kasir: pengguna.nama, id_user: pengguna.id_user || '',
@@ -1515,45 +1515,34 @@ sel.value = cabangTransaksiAktif || '';
     // Stok lokal sudah dikurangi di atas. Jangan menarik stok server sebelum syncPush ACK,
     // karena respons server yang masih lama dapat menimpa pengurangan lokal sementara.
     renderPOS();
-    if (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi !== 'none') cetak(trx, jendelaCetakOtomatis);
+    if (jendelaCetakOtomatis) cetak(trx, jendelaCetakOtomatis);
   }
 
-  // ---------- Cetak struk & metode koneksi printer ----------
-  // Bluetooth Classic (SPP) tidak dapat diakses langsung dari Web Bluetooth/GATT.
-  // RPP02N memerlukan konektor Bluetooth Classic/native Android; USB/Wi-Fi memakai dialog OS.
+  // ---------- Cetak struk melalui dialog printer perangkat ----------
   function pengaturanPrinter() {
-    var cfg = { koneksi: 'usb_wifi', lebar: '58', autoCetak: false, namaBt: '' };
+    var cfg = { lebar: '58', autoCetak: false };
     try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('kpg-printer-settings-v1') || '{}')); } catch (e) {}
-    if (['none', 'bluetooth', 'usb_wifi'].indexOf(String(cfg.koneksi)) < 0) cfg.koneksi = 'usb_wifi';
-    if (['58', '80', 'A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
+    if (['58','80','A4'].indexOf(String(cfg.lebar)) < 0) cfg.lebar = '58';
     return cfg;
   }
   function simpanPengaturanPrinter(cfg) {
     try { localStorage.setItem('kpg-printer-settings-v1', JSON.stringify(cfg)); } catch (e) {}
   }
   function cetak(trx, targetWindow) {
-    var cfg = pengaturanPrinter();
-    if (cfg.koneksi === 'none') {
-      if (targetWindow && !targetWindow.closed) targetWindow.close();
-      return toast('Mode Tidak ada printer aktif. Struk tidak dicetak.');
-    }
-    if (cfg.koneksi === 'bluetooth') {
-      if (targetWindow && !targetWindow.closed) targetWindow.close();
-      return toast('Bluetooth Classic belum tersedia di browser web. Untuk RPP02N gunakan integrasi Android Bluetooth Classic/Cleanter atau pilih USB/Wi-Fi.');
-    }
+    // targetWindow disiapkan dari aksi klik checkout agar tidak diblokir browser.
     var win = targetWindow || window.open('', '_blank');
     if (!win) return toast('Jendela cetak diblokir. Izinkan pop-up untuk aplikasi Kasir Gravion.');
-    var lebar = cfg.lebar || '58', mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
+    var cfg = pengaturanPrinter(), lebar = cfg.lebar || '58';
+    var mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
     var toko = D.toko || {};
-    function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
     function rpCetak(v) { return rp(Number(v) || 0); }
-    var rows = (trx.items || []).map(function (i) {
+    var rows = (trx.items || []).map(function(i) {
       var nama = String(i.nama || 'Barang') + (i.varian ? ' (' + i.varian + ')' : '');
       if (i.catatan) nama += ' - ' + i.catatan;
-      var bruto = Math.abs(Number(i.qty || 0) * Number(i.harga || 0));
-      var disc = Math.min(bruto, Math.max(0, Number(i.diskon_item || 0)));
-      var bersih = Math.max(0, bruto - disc);
-      return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bersih)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
+      var bruto = Number(i.qty || 0) * Number(i.harga || 0);
+      var disc = Math.max(0, Number(i.diskon_item || 0));
+      return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bruto)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
     }).join('');
     var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Struk ' + htm(trx.id) + '</title><style>' +
       '@page{size:' + (lebar === 'A4' ? 'A4' : 'auto') + ';margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#000;margin:0 auto;width:' + mm + ';max-width:100%;padding:0 1mm}.center{text-align:center}.bold{font-weight:700}.line{border-top:1px dashed #000;margin:7px 0}.baris{display:flex;justify-content:space-between;gap:6px}.nama{font-weight:600;overflow-wrap:anywhere}.item{margin:5px 0}.total{font-size:15px;font-weight:700}.foot{margin-top:8px;text-align:center;overflow-wrap:anywhere}@media print{body{width:' + mm + ';max-width:100%}}</style></head><body>' +
@@ -1561,9 +1550,9 @@ sel.value = cabangTransaksiAktif || '';
       '<div>No: ' + htm(trx.id) + '</div><div>' + htm(fmtWaktu(trx.waktu)) + '</div><div>Kasir: ' + htm(trx.kasir || '-') + '</div><div class="line"></div>' + rows + '<div class="line"></div>' +
       '<div class="baris"><span>Subtotal</span><span>' + htm(rpCetak(trx.subtotal)) + '</span></div>' + (Number(trx.diskon || 0) ? '<div class="baris"><span>Diskon</span><span>-' + htm(rpCetak(trx.diskon)) + '</span></div>' : '') +
       '<div class="baris total"><span>TOTAL</span><span>' + htm(rpCetak(trx.total)) + '</span></div><div class="baris"><span>' + htm(String(trx.metode || '').toUpperCase()) + '</span><span>' + htm(rpCetak(trx.bayar)) + '</span></div>' + (trx.metode === 'tunai' ? '<div class="baris"><span>Kembali</span><span>' + htm(rpCetak(trx.kembali)) + '</span></div>' : '') +
-      '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\\/script></body></html>';
+      '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\/script></body></html>';
     win.document.open(); win.document.write(html); win.document.close();
-    toast('Pilih printer USB / Wi-Fi pada dialog cetak perangkat.');
+    toast('Pilih printer dan ukuran kertas pada dialog cetak perangkat.');
   }
   // ---------- Kelola produk (server GAS, per cabang) ----------
   var cabangKatalogAktif = '';
@@ -2588,67 +2577,7 @@ sel.value = cabangTransaksiAktif || '';
       box.textContent = 'Daftar pengguna berhasil dimuat (' + userOwnerCache.length + ').';
     });
   }
-  function renderAtur() {
-    var owner = isOwner();
-    var f = $('#formToko');
-    if (f) ['nama', 'alamat', 'telp', 'footer', 'rekening'].forEach(function (k) { f.elements[k].value = D.toko[k] || ''; });
-    var section = $('#hal-atur');
-    if (section) {
-      var panel = $('#panelPrinterSettings');
-      if (!panel) {
-        panel = document.createElement('div'); panel.id = 'panelPrinterSettings'; panel.className = 'panel';
-        panel.innerHTML = '<h3>Pengaturan Printer</h3>' +
-          '<p class="redup kecil">Pengaturan tersimpan pada perangkat ini. USB/Wi-Fi memakai dialog cetak sistem. Bluetooth Classic memerlukan dukungan aplikasi Android atau konektor khusus; browser web biasa tidak menjamin koneksi langsung ke RPP02N.</p>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
-            '<label>Koneksi printer<select id="pilihKoneksiPrinter"><option value="bluetooth">Bluetooth (perlu integrasi perangkat)</option><option value="usb_wifi">USB / Wi-Fi (Dialog Sistem)</option><option value="none">Tidak ada printer</option></select></label>' +
-            '<label id="wrapLebarPrinter">Ukuran kertas<select id="pilihLebarPrinter"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label>' +
-          '</div>' +
-          '<div id="wrapBtPrinter" hidden style="margin-top:10px;padding:10px;border:1px solid var(--garis);border-radius:10px"><div class="kecil">Untuk RPP02N Bluetooth Classic, gunakan konektor Android Bluetooth Classic/Cleanter. Mode Bluetooth di web ini belum mengirim data cetak.</div></div>' +
-          '<label id="wrapAutoCetakPrinter" style="display:flex;align-items:center;gap:9px;margin-top:12px"><input type="checkbox" id="chkAutoCetakPrinter" style="width:auto"> Cetak otomatis setelah transaksi selesai</label>' +
-          '<div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol utama" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes cetak</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';
-        var anchor = section.querySelector('.dua-kolom');
-        if (anchor) anchor.parentNode.insertBefore(panel, anchor); else section.appendChild(panel);
-      }
-      var cfg = pengaturanPrinter(), selKoneksi = $('#pilihKoneksiPrinter'), selLebar = $('#pilihLebarPrinter');
-      var auto = $('#chkAutoCetakPrinter'), wrapBt = $('#wrapBtPrinter'), wrapLebar = $('#wrapLebarPrinter'), wrapAuto = $('#wrapAutoCetakPrinter');
-      function segarkanTampilanPrinter() {
-        var mode = selKoneksi.value;
-        wrapBt.hidden = mode !== 'bluetooth';
-        wrapLebar.style.display = mode === 'none' ? 'none' : '';
-        wrapAuto.style.display = mode === 'none' ? 'none' : 'flex';
-      }
-      if (selKoneksi) selKoneksi.value = cfg.koneksi || 'usb_wifi';
-      if (selLebar) selLebar.value = cfg.lebar || '58';
-      if (auto) auto.checked = !!cfg.autoCetak;
-      if (selKoneksi) selKoneksi.onchange = segarkanTampilanPrinter;
-      segarkanTampilanPrinter();
-      var save = $('#btnSimpanPrinter');
-      if (save) save.onclick = function () {
-        var koneksi = selKoneksi.value;
-        simpanPengaturanPrinter({ koneksi: koneksi, lebar: selLebar.value, autoCetak: koneksi !== 'none' && !!auto.checked, namaBt: cfg.namaBt || '' });
-        $('#statusPrinter').textContent = 'Pengaturan printer tersimpan di perangkat ini.';
-        toast('Pengaturan printer disimpan.');
-      };
-      var test = $('#btnTesPrinter');
-      if (test) test.onclick = function () {
-        var koneksi = selKoneksi.value;
-        if (koneksi === 'none') return toast('Mode Tidak ada printer dipilih.');
-        if (koneksi === 'bluetooth') return toast('Mode Bluetooth dipilih. Konektor Bluetooth Classic perangkat belum tersedia.');
-        var dummy = { id: 'TES-0001', waktu: new Date().toISOString(), kasir: pengguna ? pengguna.nama : 'Kasir', items: [{ nama: 'Tes Cetak Struk', qty: 1, harga: 10000 }], subtotal: 10000, diskon: 0, total: 10000, metode: 'tunai', bayar: 10000, kembali: 0 };
-        cetak(dummy);
-      };
-    }
-    var panelAudit = $('#panelAuditOwner'); if (panelAudit) panelAudit.hidden = !owner;
-    var panelUser = $('#panelUserOwner'); if (panelUser) panelUser.hidden = !owner;
-    if (owner) muatDaftarUserOwner();
-    else if (section) {
-      section.querySelectorAll('.dua-kolom, .panel').forEach(function (el) {
-        if (el.id === 'panelAkunMobile' || el.id === 'panelPrinterSettings') return;
-        var keep = el.querySelector('#btnSyncManual'); el.hidden = !keep;
-      });
-      var profil = $('#formToko'); if (profil) profil.closest('.panel').hidden = true;
-    }
-  }
+  function renderAtur(){var owner=isOwner();var f=$('#formToko');if(f){['nama','alamat','telp','footer','rekening'].forEach(function(k){f.elements[k].value=D.toko[k]||'';});}var section=$('#hal-atur');if(section){var panel=$('#panelPrinterSettings');if(!panel){panel=document.createElement('div');panel.id='panelPrinterSettings';panel.className='panel';panel.innerHTML='<h3>Pengaturan Printer</h3><p class="redup kecil">Pilih ukuran kertas dan cara cetak untuk perangkat ini. Printer dipilih melalui dialog sistem; browser tidak mengizinkan aplikasi web mengunci printer tertentu secara diam-diam.</p><label>Ukuran kertas<select id="pilihLebarPrinter" class="cari-lebar"><option value="58">Thermal 58 mm</option><option value="80">Thermal 80 mm</option><option value="A4">A4 / printer biasa</option></select></label><label style="display:flex;align-items:center;gap:9px;margin-top:12px"><input type="checkbox" id="chkAutoCetakPrinter" style="width:auto"> Cetak otomatis setelah transaksi selesai</label><p class="redup kecil">Jika aktif, dialog cetak perangkat langsung dibuka setelah pembayaran. Pilih printer pada dialog sistem. Pengaturan tersimpan hanya di perangkat ini.</p><div class="aksi wrap" style="margin-top:12px"><button type="button" class="tombol" id="btnSimpanPrinter">Simpan pengaturan</button><button type="button" class="tombol" id="btnTesPrinter">Tes dialog printer</button></div><p id="statusPrinter" class="redup kecil" aria-live="polite"></p>';var anchor=section.querySelector('.dua-kolom');if(anchor)anchor.parentNode.insertBefore(panel,anchor);else section.appendChild(panel);}var cfg=pengaturanPrinter(),sel=$('#pilihLebarPrinter'),auto=$('#chkAutoCetakPrinter');if(sel)sel.value=cfg.lebar||'58';if(auto)auto.checked=!!cfg.autoCetak;var save=$('#btnSimpanPrinter');if(save)save.onclick=function(){var value=$('#pilihLebarPrinter').value;simpanPengaturanPrinter({lebar:value,autoCetak:!!($('#chkAutoCetakPrinter')&&$('#chkAutoCetakPrinter').checked)});$('#statusPrinter').textContent='Pengaturan printer tersimpan di perangkat ini.';toast('Pengaturan printer disimpan.');};var test=$('#btnTesPrinter');if(test)test.onclick=function(){var w=window.open('','_blank');if(!w)return toast('Izinkan pop-up untuk membuka dialog cetak.');w.document.write('<!doctype html><html><body style="font:14px Arial;padding:20px"><h2>Tes Printer Gravion</h2><p>Jika dialog cetak muncul, pilih printer yang ingin digunakan.</p><p>Ukuran kertas: '+String(cfg.lebar)+' mm</p><script>window.onload=function(){setTimeout(function(){window.print()},200)};</script></body></html>');w.document.close();};}var panelAudit=$('#panelAuditOwner');if(panelAudit)panelAudit.hidden=!owner;var panelUser=$('#panelUserOwner');if(panelUser)panelUser.hidden=!owner;if(owner){muatDaftarUserOwner();}else{if(section){section.querySelectorAll('.dua-kolom, .panel').forEach(function(el){if(el.id==='panelAkunMobile'||el.id==='panelPrinterSettings')return;var keep=el.querySelector('#btnSyncManual');el.hidden=!keep;});var profil=$('#formToko');if(profil)profil.closest('.panel').hidden=true;}}}
 
   function eksporProdukCSV() {
     var rows = [['nama', 'kategori', 'stok', 'varian']].concat(D.produk.map(function (p) { return [p.nama, p.kategori, p.stok, p.varian.map(function (v) { return v.nama + ':' + v.harga; }).join('|')]; }));
