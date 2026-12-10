@@ -1323,7 +1323,7 @@ sel.value = cabangTransaksiAktif || '';
       .filter(function (v, i, a) { return v >= h.total && a.indexOf(v) === i; }).slice(0, 4);
     var IK = { tunai: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/></svg>', qris: '<svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg>', transfer: '<svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18"/></svg>' };
     var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'hapus'];
-    dialog('<div class="bayar"><div class="bayar-kiri"><div class="bayar-kepala"><h3>Pembayaran</h3><span class="redup kecil">' + keranjang.reduce(function (s, i) { return s + i.qty; }, 0) + ' item' + (h.diskon ? ' · diskon ' + rp(h.diskon) : '') + '</span></div>' +
+    dialog('<div class="bayar"><div class="bayar-kiri"><div class="bayar-kepala"><h3>Pembayaran</h3><span class="redup kecil">' + keranjang.reduce(function (s, i) { return s + Math.abs(Number(i.qty || 0)); }, 0) + ' item' + (h.diskon ? ' · diskon ' + rp(h.diskon) : '') + '</span></div>' +
       '<div class="total-besar"><small>Total tagihan</small>' + rp(h.total) + '</div>' +
       '<div class="metode" role="radiogroup" aria-label="Metode bayar">' + ['tunai', 'qris', 'transfer'].map(function (m, i) { return '<label><input type="radio" name="metode" value="' + m + '"' + (i ? '' : ' checked') + '>' + IK[m] + '<span>' + { tunai: 'Tunai', qris: 'QRIS', transfer: 'Transfer' }[m] + '</span></label>'; }).join('') + '</div>' +
       '<div id="areaQris" class="qris" hidden><img src="qris.png" alt="QRIS toko"><p class="redup kecil">Minta pelanggan memindai, cek notifikasi masuk, lalu selesaikan.</p></div>' +
@@ -1425,13 +1425,23 @@ sel.value = cabangTransaksiAktif || '';
       produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
     }
     D.transaksi.push(trx);
-    var payload = {
-      client_id: clientId, no_nota: trx.id, waktu: trx.waktu, id_cabang: trx.id_cabang,
-      subtotal: trx.subtotal, diskon: trx.diskon, total: trx.total,
-      metode_bayar: String(metode || 'tunai').toUpperCase(), bayar: trx.bayar, kembali: trx.kembali,
-      owner_username: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.username : '',
-      owner_password: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.password : '',
-      items: trx.items.map(function (i) { return { id_barang: i.pid, nama_barang: i.nama, varian: i.varian, qty: i.qty, harga: i.harga, diskon_item: Math.max(0, Number(i.diskon_item || 0)), catatan: i.catatan || '' }; })
+    
+    var catatanGabungan = (trx.items || [])
+        .filter(function (i) { return i.catatan && String(i.catatan).trim() !== ''; })
+        .map(function (i) {
+          var prefix = Number(i.qty) < 0 ? '[RETUR] ' : '';
+          return prefix + i.nama + ': ' + String(i.catatan).trim();
+        })
+        .join(' | ');
+
+      var payload = {
+        client_id: clientId, no_nota: trx.id, waktu: trx.waktu, id_cabang: trx.id_cabang,
+        subtotal: trx.subtotal, diskon: trx.diskon, total: trx.total,
+        metode_bayar: String(metode || 'tunai').toUpperCase(), bayar: trx.bayar, kembali:
+        owner_username: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.username
+        owner_password: h.adaRetur && otorisasiReturAktif ? otorisasiReturAktif.password
+        catatan: catatanGabungan,
+        items: trx.items.map(function (i) { return { id_barang: i.pid, nama_barang: i.nam
     };
     otorisasiReturAktif = null;
     var saved = simpan();
@@ -2686,7 +2696,7 @@ sel.value = cabangTransaksiAktif || '';
     if ($('#btnReturTukar')) $('#btnReturTukar').onclick = bukaDialogReturTukar;
     $('#btnKosongkan').onclick = function () {
       if (!keranjang.length) return toast('Keranjang sudah kosong.');
-      var jumlahItem = keranjang.reduce(function (n, i) { return n + (Number(i.qty) || 0); }, 0);
+      var jumlahItem = keranjang.reduce(function (n, i) { return n + Math.abs(Number(i.qty) || 0); }, 0);
       dialog('<h3>Konfirmasi kosongkan keranjang?</h3><p>Anda akan menghapus <b>' + keranjang.length + ' jenis barang</b> (' + jumlahItem + ' item) dari keranjang.</p><p class="redup">Barang yang sudah dimasukkan harus dipilih atau scan ulang jika keranjang dikosongkan.</p><div class="dlg-aksi"><button type="button" class="tombol" id="btnBatalKosongkan">Batal</button><button type="button" class="tombol bahaya" id="btnKonfirmasiKosongkan">Ya, kosongkan</button></div>', function (f) {
         $('#btnBatalKosongkan',f).onclick=function(){tutupDialog();};
         $('#btnKonfirmasiKosongkan',f).onclick=function(){var ids=keranjang.map(function(i){return i.pid;});keranjang=[];otorisasiReturAktif=null;renderKeranjang();ids.forEach(updateKartuProduk);tutupDialog();toast('Keranjang berhasil dikosongkan.');};
@@ -2866,7 +2876,7 @@ sel.value = cabangTransaksiAktif || '';
     var box = $('#hasilAuditOwner');
     box.textContent = 'Mengunci baseline stok...';
     btnBaseline.disabled = true;
-    KPGApi.call('setBaselineStok', { token: tokenAktif() }).then(function (res) {
+    KPGApi.call('setStokBaseline', { token: tokenAktif() }).then(function (res) {
       box.textContent = 'Baseline stok berhasil dikunci (' + (res.total_item || 0) + ' barang).';
       toast('Baseline stok berhasil dikunci');
     }).catch(function (e) {
@@ -2991,7 +3001,8 @@ sel.value = cabangTransaksiAktif || '';
       bacaExcelRows(this, function (rows) {
         if (!rows.length) return toast('File Excel kosong.');
         if (!confirm('Import ' + rows.length + ' baris barang baru ke Google Sheets?')) return;
-        kirimBatchBertahap('importBarangBaru', rows, 12, null, function (part, total) {
+        var prefixBaru = 'IMP-BRG-' + Date.now();
+        kirimBatchBertahap('importBarangBaru', rows, 12, function (idx) { return { client_id: prefixBaru + '-P' + (idx + 1) }; }, function (part, total) {
           if (boxExcel) boxExcel.textContent = 'Mengunggah barang baru (paket ' + part + ' dari ' + total + ')...';
         }).then(function (listRes) {
         var ins = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
@@ -3009,8 +3020,9 @@ sel.value = cabangTransaksiAktif || '';
       bacaExcelRows(this, function (rows) {
         if (!rows.length) return toast('File Excel kosong.');
         if (!Object.prototype.hasOwnProperty.call(rows[0], 'id_barang')) return toast('Header wajib memiliki kolom id_barang.');
-        if (!confirm('Terapkan perubahan data pada ' + rows.length + ' baris barang?')) return;
-        kirimBatchBertahap('importPerubahanBarang', rows, 15, null, function (part, total) {
+        if (!confirm('Import ' + rows.length + ' baris perubahan barang ke Google Sheets?')) return;
+        var prefixUbah = 'IMP-UBH-' + Date.now();
+        kirimBatchBertahap('importPerubahanBarang', rows, 12, function (idx) { return { client_id: prefixUbah + '-P' + (idx + 1) }; }, function (part, total) {
           if (boxExcel) boxExcel.textContent = 'Memperbarui data barang (paket ' + part + ' dari ' + total + ')...';
         }).then(function (listRes) {
           var upd = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
