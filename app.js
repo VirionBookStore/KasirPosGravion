@@ -1736,11 +1736,31 @@ sel.value = cabangTransaksiAktif || '';
   function tampilkanGambarStrukWa(trx) {
     buatGambarStrukCanvas(trx).then(function (canvas) {
       var dataUrl = canvas.toDataURL('image/png');
-      var fileStrukPromise = new Promise(function (res) {
-        canvas.toBlob(function (blob) {
-          res(blob ? new File([blob], 'Struk-' + trx.id + '.png', { type: 'image/png' }) : null);
-        }, 'image/png');
-      });
+      var fileStruk = null;
+      try {
+        var arr = dataUrl.split(','), bstr = atob(arr[1]), n = bstr.length, u8 = new Uint8Array(n);
+        while (n--) u8[n] = bstr.charCodeAt(n);
+        fileStruk = new File([u8], 'Struk-' + trx.id + '.png', { type: 'image/png' });
+      } catch (e) {}
+
+      function unduhAtauBagikanGambar() {
+        // Di APK / HP Android, WebView sering memblokir <a download="data:...">;
+        // gunakan Share Sheet agar user bisa langsung pilih "Simpan ke Galeri/Foto" atau "WhatsApp".
+        if (fileStruk && navigator.canShare && navigator.canShare({ files: [fileStruk] })) {
+          navigator.share({
+            files: [fileStruk],
+            title: 'Struk ' + trx.id
+          }).catch(function () {});
+          return;
+        }
+        var a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = 'Struk-' + trx.id + '.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('Gambar struk disimpan.');
+      }
 
       function bukaPratinjau() {
         dialog(
@@ -1749,31 +1769,24 @@ sel.value = cabangTransaksiAktif || '';
             '<img src="' + dataUrl + '" alt="Gambar Struk" style="max-width:100%;height:auto;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.1)">' +
           '</div>' +
           '<div class="dlg-aksi" style="justify-content:space-between;flex-wrap:wrap;gap:8px">' +
-            '<button type="button" class="tombol" id="btnUnduhStrukImg">Simpan Gambar</button>' +
+            '<button type="button" class="tombol" id="btnUnduhStrukImg">Simpan / Bagikan Gambar</button>' +
             '<button type="button" class="tombol utama" id="btnBagikanStrukWa">Bagikan ke WhatsApp</button>' +
             '<button type="button" class="tombol" id="btnTutupStrukImg">Tutup</button>' +
           '</div>',
           function (f) {
             $('#btnTutupStrukImg', f).onclick = tutupDialog;
-
-            $('#btnUnduhStrukImg', f).onclick = function () {
-              var a = document.createElement('a');
-              a.href = dataUrl;
-              a.download = 'Struk-' + trx.id + '.png';
-              document.body.appendChild(a); a.click(); a.remove();
-              toast('Gambar struk disimpan.');
-            };
+            $('#btnUnduhStrukImg', f).onclick = unduhAtauBagikanGambar;
 
             $('#btnBagikanStrukWa', f).onclick = function () {
               dialog(
                 '<h3>Kirim Struk ke WhatsApp</h3>' +
-                '<p class="redup kecil">Masukkan nomor HP pelanggan (bisa diawali <b>08...</b> atau <b>628...</b>), atau kirim langsung gambar struk ke kontak WhatsApp.</p>' +
+                '<p class="redup kecil">Masukkan nomor HP pelanggan (diawali <b>08...</b> atau <b>628...</b>) untuk membuka chat WA, atau pilih <b>Kirim Gambar ke Kontak WA</b>.</p>' +
                 '<div class="form">' +
-                  '<label>Nomor HP / WhatsApp<input id="waNoHp" type="tel" inputmode="numeric" placeholder="Contoh: 087777666383"></label>' +
+                  '<label>Nomor HP / WhatsApp<input id="waNoHp" type="tel" inputmode="numeric" placeholder="Contoh: 08383777729"></label>' +
                 '</div>' +
                 '<div class="dlg-aksi" style="flex-wrap:wrap;gap:8px">' +
                   '<button type="button" class="tombol" id="btnBatalWa">Kembali</button>' +
-                  '<button type="button" class="tombol" id="btnShareFileWa">Kirim Gambar (Pilih Kontak)</button>' +
+                  '<button type="button" class="tombol" id="btnShareFileWa">Kirim Gambar ke Kontak WA</button>' +
                   '<button type="button" class="tombol utama" id="btnKirimWaSekarang">Buka Chat WA</button>' +
                 '</div>',
                 function (fw) {
@@ -1781,49 +1794,45 @@ sel.value = cabangTransaksiAktif || '';
                   setTimeout(function () { inpHp.focus(); }, 60);
                   $('#btnBatalWa', fw).onclick = bukaPratinjau;
 
+                  var daftarItemWa = (trx.items || []).map(function (it) {
+                    var bruto = Number(it.qty || 0) * Number(it.harga || 0);
+                    var disc = Math.max(0, Number(it.diskon_item || 0));
+                    var net = bruto < 0 ? bruto + disc : bruto - disc;
+                    return '- ' + it.nama + ' (' + it.qty + 'x) = ' + (net < 0 ? '-' + rp(Math.abs(net)) : rp(net));
+                  }).join('\n');
+
                   var ringkasanWa = '*STRUK BELANJA - ' + ((D.toko && D.toko.nama) || 'Gravion BookStore') + '*\n' +
                     'No: ' + trx.id + '\n' +
+                    'Waktu: ' + fmtWaktu(trx.waktu) + '\n' +
+                    '--------------------\n' +
+                    daftarItemWa + '\n' +
+                    '--------------------\n' +
                     'Total: *' + rp(trx.total) + '* (' + String(trx.metode || '').toUpperCase() + ')\n' +
                     'Terima kasih sudah belanja!';
 
-                  // Opsi 1: Kirim file gambar struk langsung via menu Share Android ke aplikasi WhatsApp
+                  // Opsi 1: Kirim file gambar PNG langsung ke WhatsApp via Android Share Sheet
                   $('#btnShareFileWa', fw).onclick = function () {
-                    fileStrukPromise.then(function (file) {
-                      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-                        return navigator.share({
-                          files: [file],
-                          title: 'Struk ' + trx.id,
-                          text: ringkasanWa
-                        }).then(function () {
-                          bukaPratinjau();
-                        }).catch(function () {});
-                      }
-                      var a = document.createElement('a');
-                      a.href = dataUrl;
-                      a.download = 'Struk-' + trx.id + '.png';
-                      document.body.appendChild(a); a.click(); a.remove();
-                      toast('Gambar struk diunduh. Lampirkan dari galeri di WhatsApp.');
-                    });
+                    if (fileStruk && navigator.canShare && navigator.canShare({ files: [fileStruk] })) {
+                      navigator.share({
+                        files: [fileStruk],
+                        title: 'Struk ' + trx.id,
+                        text: ringkasanWa
+                      }).catch(function () {});
+                    } else {
+                      unduhAtauBagikanGambar();
+                    }
                   };
 
-                  // Opsi 2: Input nomor HP (087... otomatis jadi 6287...) lalu langsung buka aplikasi WhatsApp
+                  // Opsi 2: Masukkan nomor HP (08... -> 628...) dan buka aplikasi WhatsApp secara sinkron
                   $('#btnKirimWaSekarang', fw).onclick = function () {
                     var raw = inpHp.value.replace(/\D/g, '');
                     if (raw.length < 9) return toast('Masukkan nomor HP WhatsApp yang valid (minimal 9 digit).');
                     var waNum = raw.startsWith('0') ? '62' + raw.slice(1) : (raw.startsWith('62') ? raw : '62' + raw);
 
-                    // Unduh gambar struk otomatis agar siap dilampirkan di chat WA
-                    var dl = document.createElement('a');
-                    dl.href = dataUrl;
-                    dl.download = 'Struk-' + trx.id + '.png';
-                    document.body.appendChild(dl); dl.click(); dl.remove();
-
-                    // Kembali ke tampilan pratinjau struk agar tidak terjebak saat kembali dari WA
-                    bukaPratinjau();
-
-                    // Langsung panggil protokol aplikasi WhatsApp (whatsapp://send) tanpa lewat browser download
-                    var appUrl = 'whatsapp://send?phone=' + waNum + '&text=' + encodeURIComponent(ringkasanWa);
-                    window.location.href = appUrl;
+                    // Gunakan api.whatsapp.com/send agar WebView APK & browser Android memicu Intent aplikasi WA
+                    var waUrl = 'https://api.whatsapp.com/send?phone=' + waNum + '&text=' + encodeURIComponent(ringkasanWa);
+                    var winWa = window.open(waUrl, '_blank');
+                    if (!winWa) window.location.href = waUrl;
                   };
                 }
               );
@@ -2744,12 +2753,10 @@ sel.value = cabangTransaksiAktif || '';
     });
     return Object.keys(grupTotal).map(function (k) {
       var x = grupTotal[k];
-      if (Math.abs(Number(x.qty) || 0) < 0.000001) {
-        x.qty = 0;
-        x.bruto = 0;
-        x.potongan = 0;
-        x.omzet = 0;
-      }
+      if (Math.abs(Number(x.qty) || 0) < 0.000001) x.qty = 0;
+      if (Math.abs(Number(x.bruto) || 0) < 0.01) x.bruto = 0;
+      if (Math.abs(Number(x.potongan) || 0) < 0.01) x.potongan = 0;
+      if (Math.abs(Number(x.omzet) || 0) < 0.01) x.omzet = 0;
       return x;
     }).sort(function (a, b) { return b.omzet - a.omzet; });
   }
