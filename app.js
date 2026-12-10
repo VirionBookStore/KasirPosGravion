@@ -2139,7 +2139,7 @@ sel.value = cabangTransaksiAktif || '';
               pid: String(it.pid || it.id_barang || ''),
               nama: String(it.nama || it.nama_barang || 'Barang'),
               varian: String(it.varian || 'Reguler'),
-              qty: Number(it.qty) || 1,
+              qty: it.qty !== null && it.qty !== undefined && Number.isFinite(Number(it.qty)) ? Number(it.qty) : 1,
               harga: Number(it.harga) || 0,
               diskon_item: Number(it.diskon_item != null ? it.diskon_item : (it.diskon != null ? it.diskon : (it.potongan != null ? it.potongan : 0))) || 0,
               subtotal: Number(it.subtotal != null ? it.subtotal : (it.total_item != null ? it.total_item : NaN)),
