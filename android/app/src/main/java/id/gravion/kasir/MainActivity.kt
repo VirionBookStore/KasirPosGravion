@@ -201,8 +201,17 @@ class MainActivity : ComponentActivity() {
                   window.GravionAndroid.saveReceiptImage(data, name);
                 } else {
                   var phone = document.getElementById('waNoHp');
-                  var caption = 'Struk transaksi Gravion' + (phone && phone.value ? ' untuk ' + phone.value : '');
-                  window.GravionAndroid.shareReceiptImage(data, name, caption);
+                  var number = phone && phone.value ? phone.value.trim() : '';
+                  var caption = 'Struk transaksi Gravion';
+                  if (id === 'btnKirimWaSekarang') {
+                    if (!number) {
+                      alert('Masukkan nomor WhatsApp terlebih dahulu.');
+                      return;
+                    }
+                    window.GravionAndroid.sendReceiptToWhatsApp(data, name, number, caption);
+                  } else {
+                    window.GravionAndroid.shareReceiptImage(data, name, caption);
+                  }
                 }
               }, true);
               var observer = new MutationObserver(captureReceipt);
