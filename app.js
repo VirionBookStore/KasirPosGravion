@@ -2416,16 +2416,11 @@ sel.value = cabangTransaksiAktif || '';
       });
     });
     return Object.keys(grupTotal).map(function (k) {
-      var x = grupTotal[k];
-      // Jika qty penjualan dan retur saling meniadakan, jangan sisakan nilai diskon
-      // transaksi asal sebagai brutto/netto negatif pada laporan barang.
-      if (Math.abs(Number(x.qty) || 0) < 0.000001) {
-        x.qty = 0;
-        x.bruto = 0;
-        x.potongan = 0;
-        x.omzet = 0;
-      }
-      return x;
+      return grupTotal[k];
+    }).filter(function (x) {
+      // Sembunyikan baris yang jumlah penjualan dan retur bersihnya tepat nol.
+      // Baris retur bersih negatif tetap ditampilkan agar pengembalian tidak hilang.
+      return Math.abs(Number(x.qty) || 0) >= 0.000001;
     }).sort(function (a,b) { return b.omzet-a.omzet; });
   }
 
