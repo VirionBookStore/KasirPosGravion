@@ -76,6 +76,20 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun shareReceiptImage(dataUrl: String, fileName: String, caption: String) {
+            shareReceipt(dataUrl, fileName, caption, null)
+        }
+
+        @JavascriptInterface
+        fun sendReceiptToWhatsApp(dataUrl: String, fileName: String, phoneNumber: String, caption: String) {
+            val phone = normalizeWhatsAppNumber(phoneNumber)
+            if (phone.length !in 10..15) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Nomor WhatsApp tidak valid. Gunakan kode negara, contoh 62812xxxx.", Toast.LENGTH_LONG).show() }
+                return
+            }
+            shareReceipt(dataUrl, fileName, caption, phone)
+        }
+
+        private fun shareReceipt(dataUrl: String, fileName: String, caption: String, phone: String?) {
             try {
                 val bytes = decodePng(dataUrl)
                 val dir = File(cacheDir, "shared_receipts").apply { mkdirs() }
@@ -90,11 +104,32 @@ class MainActivity : ComponentActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runOnUiThread {
-                    startActivity(Intent.createChooser(send, "Bagikan gambar struk"))
+                    if (phone != null) {
+                        // WhatsApp's Android share intent supports a JID for a direct chat.
+                        val direct = Intent(send).apply {
+                            setPackage("com.whatsapp")
+                            putExtra("jid", "$phone@s.whatsapp.net")
+                        }
+                        try {
+                            startActivity(direct)
+                        } catch (_: Exception) {
+                            Toast.makeText(this@MainActivity, "Tidak dapat membuka chat langsung. Pilih WhatsApp dari menu berbagi.", Toast.LENGTH_LONG).show()
+                            startActivity(Intent.createChooser(send, "Kirim gambar struk"))
+                        }
+                    } else {
+                        startActivity(Intent.createChooser(send, "Bagikan gambar struk"))
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this@MainActivity, "Gagal membagikan struk: ${e.message}", Toast.LENGTH_LONG).show() }
             }
+        }
+
+        private fun normalizeWhatsAppNumber(raw: String): String {
+            var digits = raw.filter { it.isDigit() }
+            if (digits.startsWith("00")) digits = digits.drop(2)
+            if (digits.startsWith("0")) digits = "62" + digits.drop(1)
+            return digits
         }
     }
 
