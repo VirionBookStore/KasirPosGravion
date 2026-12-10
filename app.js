@@ -1516,12 +1516,12 @@ sel.value = cabangTransaksiAktif || '';
     // Stok lokal sudah dikurangi di atas. Jangan menarik stok server sebelum syncPush ACK,
     // karena respons server yang masih lama dapat menimpa pengurangan lokal sementara.
     renderPOS();
-    if (cfgCetakOtomatis.autoCetak && cfgCetakOtomatis.koneksi !== 'none') {
+    if (cfgCetakOtomatis.autoCetak) {
       cetak(trx, jendelaCetakOtomatis);
     }
   }
 
-  // ---------- Cetak struk & koneksi printer (Bluetooth / USB / Wi-Fi / Tanpa Printer) ----------
+  // ---------- Cetak struk & koneksi printer (Bluetooth / USB / Wi-Fi / Gambar Struk WA) ----------
   var btPrinterChar = null;
   function pengaturanPrinter() {
     var cfg = { koneksi: 'usb_wifi', lebar: '58', autoCetak: false, namaBt: '' };
@@ -1578,7 +1578,7 @@ sel.value = cabangTransaksiAktif || '';
       return kiri + ' '.repeat(spasi) + kanan + '\n';
     }
     var toko = D.toko || {};
-    var teks = '\x1B\x40\x1B\x61\x01' + // Init + Center
+    var teks = '\x1B\x40\x1B\x61\x01' +
       (toko.nama ? toko.nama.toUpperCase() + '\n' : '') +
       (toko.alamat ? toko.alamat + '\n' : '') +
       (toko.telp ? toko.telp + '\n' : '') +
@@ -1613,11 +1613,196 @@ sel.value = cabangTransaksiAktif || '';
     }, Promise.resolve());
   }
 
+  function buatGambarStrukCanvas(trx) {
+    return new Promise(function (resolve) {
+      var toko = D.toko || {};
+      var W = 540, pad = 28, lh = 26;
+      var items = trx.items || [];
+
+      function bungkusTeks(ctx, teks, maxW) {
+        var kata = String(teks || '').split(/\s+/), baris = [], cur = '';
+        kata.forEach(function (w) {
+          var uji = cur ? cur + ' ' + w : w;
+          if (ctx.measureText(uji).width > maxW && cur) { baris.push(cur); cur = w; }
+          else cur = uji;
+        });
+        if (cur) baris.push(cur);
+        return baris.length ? baris : [''];
+      }
+
+      var tmp = document.createElement('canvas').getContext('2d');
+      tmp.font = '600 20px Arial, sans-serif';
+      var totalBarisItem = 0;
+      items.forEach(function (it) {
+        var nm = String(it.nama || 'Barang') + (it.varian && it.varian !== 'Reguler' ? ' (' + it.varian + ')' : '');
+        totalBarisItem += bungkusTeks(tmp, nm, W - pad * 2).length + 1 + (Number(it.diskon_item || 0) > 0 ? 1 : 0);
+      });
+
+      function gambarDenganLogo(imgLogo) {
+        var logoH = imgLogo ? 84 : 0;
+        var H = 310 + logoH + (totalBarisItem * lh) + (Number(trx.diskon || 0) ? lh : 0) + (trx.metode === 'tunai' ? lh : 0);
+        var canvas = document.createElement('canvas');
+        canvas.width = W; canvas.height = H;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#111111';
+        var y = 32;
+
+        if (imgLogo) {
+          var r = Math.min(80 / imgLogo.width, 80 / imgLogo.height);
+          var lw = Math.round(imgLogo.width * r), lhImg = Math.round(imgLogo.height * r);
+          ctx.drawImage(imgLogo, Math.round((W - lw) / 2), y, lw, lhImg);
+          y += lhImg + 14;
+        }
+
+        ctx.textAlign = 'center';
+        if (toko.nama) { ctx.font = 'bold 24px Arial, sans-serif'; ctx.fillText(toko.nama, W / 2, y); y += 28; }
+        ctx.font = '18px Arial, sans-serif';
+        if (toko.alamat) { ctx.fillText(toko.alamat, W / 2, y); y += 24; }
+        if (toko.telp) { ctx.fillText(toko.telp, W / 2, y); y += 24; }
+
+        function garisPutus() {
+          y += 6;
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.strokeStyle = '#444'; ctx.stroke();
+          ctx.restore();
+          y += 22;
+        }
+        function lr(kiri, kanan, bold) {
+          ctx.font = (bold ? 'bold ' : '') + '19px Arial, sans-serif';
+          ctx.textAlign = 'left'; ctx.fillText(String(kiri), pad, y);
+          ctx.textAlign = 'right'; ctx.fillText(String(kanan), W - pad, y);
+          y += lh;
+        }
+
+        garisPutus();
+        ctx.textAlign = 'left'; ctx.font = '18px Arial, sans-serif';
+        ctx.fillText('No    : ' + trx.id, pad, y); y += 24;
+        ctx.fillText('Waktu : ' + fmtWaktu(trx.waktu), pad, y); y += 24;
+        ctx.fillText('Kasir : ' + (trx.kasir || '-'), pad, y); y += 16;
+        garisPutus();
+
+        items.forEach(function (it) {
+          var nm = String(it.nama || 'Barang') + (it.varian && it.varian !== 'Reguler' ? ' (' + it.varian + ')' : '');
+          var bruto = Number(it.qty || 0) * Number(it.harga || 0);
+          var disc = Math.max(0, Number(it.diskon_item || 0));
+          ctx.font = '600 19px Arial, sans-serif';
+          ctx.textAlign = 'left';
+          bungkusTeks(ctx, nm, W - pad * 2).forEach(function (b) { ctx.fillText(b, pad, y); y += 24; });
+          lr(it.qty + ' x ' + rp(it.harga), (bruto < 0 ? '-' + rp(Math.abs(bruto)) : rp(bruto)), false);
+          if (disc) lr('  Diskon item', '-' + rp(disc), false);
+        });
+
+        garisPutus();
+        lr('Subtotal', rp(trx.subtotal), false);
+        if (Number(trx.diskon || 0)) lr('Diskon', '-' + rp(trx.diskon), false);
+        lr('TOTAL', rp(trx.total), true);
+        lr(String(trx.metode || '').toUpperCase(), rp(trx.bayar), false);
+        if (trx.metode === 'tunai') lr('Kembali', rp(trx.kembali), false);
+        garisPutus();
+
+        ctx.textAlign = 'center'; ctx.font = '18px Arial, sans-serif';
+        ctx.fillText(toko.footer || 'Terima kasih sudah belanja!', W / 2, y + 6);
+        resolve(canvas);
+      }
+
+      if (KONFIG.logo) {
+        var im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = function () { gambarDenganLogo(im); };
+        im.onerror = function () { gambarDenganLogo(null); };
+        im.src = KONFIG.logo;
+      } else {
+        gambarDenganLogo(null);
+      }
+    });
+  }
+
+  function tampilkanGambarStrukWa(trx) {
+    buatGambarStrukCanvas(trx).then(function (canvas) {
+      var dataUrl = canvas.toDataURL('image/png');
+      dialog(
+        '<h3>Struk Transaksi</h3>' +
+        '<div style="text-align:center;max-height:56vh;overflow:auto;border:1px solid var(--garis);border-radius:10px;padding:8px;background:#f5f5f5;margin:10px 0">' +
+          '<img src="' + dataUrl + '" alt="Gambar Struk" style="max-width:100%;height:auto;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.1)">' +
+        '</div>' +
+        '<div class="dlg-aksi" style="justify-content:space-between;flex-wrap:wrap;gap:8px">' +
+          '<button type="button" class="tombol" id="btnUnduhStrukImg">Simpan Gambar</button>' +
+          '<button type="button" class="tombol utama" id="btnBagikanStrukWa">Bagikan ke WhatsApp</button>' +
+          '<button type="button" class="tombol" value="ok">Tutup</button>' +
+        '</div>',
+        function (f) {
+          $('#btnUnduhStrukImg', f).onclick = function () {
+            var a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = 'Struk-' + trx.id + '.png';
+            document.body.appendChild(a); a.click(); a.remove();
+            toast('Gambar struk disimpan.');
+          };
+
+          $('#btnBagikanStrukWa', f).onclick = function () {
+            dialog(
+              '<h3>Kirim Struk ke WhatsApp</h3>' +
+              '<p class="redup kecil">Masukkan nomor WhatsApp pelanggan untuk mengirimkan gambar struk.</p>' +
+              '<div class="form">' +
+                '<label>Nomor HP / WhatsApp<input id="waNoHp" type="tel" inputmode="numeric" placeholder="Contoh: 081234567890" required></label>' +
+              '</div>' +
+              '<div class="dlg-aksi">' +
+                '<button type="button" class="tombol" id="btnBatalWa">Batal</button>' +
+                '<button type="button" class="tombol utama" id="btnKirimWaSekarang">Kirim ke WhatsApp</button>' +
+              '</div>',
+              function (fw) {
+                var inpHp = $('#waNoHp', fw);
+                setTimeout(function () { inpHp.focus(); }, 60);
+                $('#btnBatalWa', fw).onclick = function () { tampilkanGambarStrukWa(trx); };
+
+                $('#btnKirimWaSekarang', fw).onclick = function () {
+                  var raw = inpHp.value.replace(/\D/g, '');
+                  if (raw.length < 9) return toast('Masukkan nomor HP WhatsApp yang valid.');
+                  var waNum = raw.startsWith('0') ? '62' + raw.slice(1) : (raw.startsWith('62') ? raw : '62' + raw);
+
+                  canvas.toBlob(function (blob) {
+                    var file = blob ? new File([blob], 'Struk-' + trx.id + '.png', { type: 'image/png' }) : null;
+                    var ringkasanWa = '*STRUK BELANJA - ' + ((D.toko && D.toko.nama) || 'Gravion BookStore') + '*\n' +
+                      'No: ' + trx.id + '\n' +
+                      'Total: *' + rp(trx.total) + '* (' + String(trx.metode || '').toUpperCase() + ')\n' +
+                      'Terima kasih sudah belanja!';
+
+                    // Salin gambar ke clipboard (desktop) & unduh otomatis agar siap ditempel di chat WA
+                    if (blob && navigator.clipboard && window.ClipboardItem) {
+                      try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); } catch (e) {}
+                    }
+                    var dl = document.createElement('a');
+                    dl.href = dataUrl;
+                    dl.download = 'Struk-' + trx.id + '.png';
+                    document.body.appendChild(dl); dl.click(); dl.remove();
+
+                    // Jika perangkat mobile mendukung Web Share API file gambar, tawarkan share sheet langsung
+                    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+                      navigator.share({ files: [file], title: 'Struk ' + trx.id, text: ringkasanWa }).catch(function () {});
+                    }
+
+                    tutupDialog();
+                    toast('Gambar struk disiapkan. Mengarahkan ke WhatsApp...');
+                    window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(ringkasanWa), '_blank');
+                  }, 'image/png');
+                };
+              }
+            );
+          };
+        }
+      );
+    });
+  }
+
   function cetak(trx, targetWindow) {
     var cfg = pengaturanPrinter();
     if (cfg.koneksi === 'none') {
       if (targetWindow && !targetWindow.closed) targetWindow.close();
-      return toast('Mode Tanpa Printer aktif. Struk tidak dicetak.');
+      tampilkanGambarStrukWa(trx);
+      return;
     }
     if (cfg.koneksi === 'bluetooth') {
       if (targetWindow && !targetWindow.closed) targetWindow.close();
@@ -1631,6 +1816,7 @@ sel.value = cabangTransaksiAktif || '';
     var lebar = cfg.lebar || '58';
     var mm = lebar === 'A4' ? '190mm' : lebar + 'mm';
     var toko = D.toko || {};
+    var logoAbs = KONFIG.logo ? new URL(KONFIG.logo, location.href).href : '';
     function htm(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function rpCetak(v) { return rp(Number(v) || 0); }
     var rows = (trx.items || []).map(function (i) {
@@ -1641,8 +1827,8 @@ sel.value = cabangTransaksiAktif || '';
       return '<div class="item"><div class="nama">' + htm(nama) + '</div><div class="baris"><span>' + htm(i.qty || 0) + ' x ' + htm(rpCetak(i.harga)) + '</span><span>' + htm(rpCetak(bruto)) + '</span></div>' + (disc ? '<div class="baris"><span>Diskon barang</span><span>-' + htm(rpCetak(disc)) + '</span></div>' : '') + '</div>';
     }).join('');
     var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Struk ' + htm(trx.id) + '</title><style>' +
-      '@page{size:' + (lebar === 'A4' ? 'A4' : 'auto') + ';margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#000;margin:0 auto;width:' + mm + ';max-width:100%;padding:0 1mm}.center{text-align:center}.bold{font-weight:700}.line{border-top:1px dashed #000;margin:7px 0}.baris{display:flex;justify-content:space-between;gap:6px}.nama{font-weight:600;overflow-wrap:anywhere}.item{margin:5px 0}.total{font-size:15px;font-weight:700}.foot{margin-top:8px;text-align:center;overflow-wrap:anywhere}@media print{body{width:' + mm + ';max-width:100%}}</style></head><body>' +
-      '<header class="center">' + (toko.nama ? '<div class="bold">' + htm(toko.nama) + '</div>' : '') + (toko.alamat ? '<div>' + htm(toko.alamat) + '</div>' : '') + (toko.telp ? '<div>' + htm(toko.telp) + '</div>' : '') + '</header><div class="line"></div>' +
+      '@page{size:' + (lebar === 'A4' ? 'A4' : 'auto') + ';margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#000;margin:0 auto;width:' + mm + ';max-width:100%;padding:0 1mm}.center{text-align:center}.bold{font-weight:700}.line{border-top:1px dashed #000;margin:7px 0}.baris{display:flex;justify-content:space-between;gap:6px}.nama{font-weight:600;overflow-wrap:anywhere}.item{margin:5px 0}.total{font-size:15px;font-weight:700}.foot{margin-top:8px;text-align:center;overflow-wrap:anywhere}.logo-struk{max-width:56px;max-height:56px;margin:0 auto 4px;display:block;object-fit:contain}@media print{body{width:' + mm + ';max-width:100%}}</style></head><body>' +
+      '<header class="center">' + (logoAbs ? '<img class="logo-struk" src="' + htm(logoAbs) + '" alt="" onerror="this.style.display=\'none\'">' : '') + (toko.nama ? '<div class="bold">' + htm(toko.nama) + '</div>' : '') + (toko.alamat ? '<div>' + htm(toko.alamat) + '</div>' : '') + (toko.telp ? '<div>' + htm(toko.telp) + '</div>' : '') + '</header><div class="line"></div>' +
       '<div>No: ' + htm(trx.id) + '</div><div>' + htm(fmtWaktu(trx.waktu)) + '</div><div>Kasir: ' + htm(trx.kasir || '-') + '</div><div class="line"></div>' + rows + '<div class="line"></div>' +
       '<div class="baris"><span>Subtotal</span><span>' + htm(rpCetak(trx.subtotal)) + '</span></div>' + (Number(trx.diskon || 0) ? '<div class="baris"><span>Diskon</span><span>-' + htm(rpCetak(trx.diskon)) + '</span></div>' : '') +
       '<div class="baris total"><span>TOTAL</span><span>' + htm(rpCetak(trx.total)) + '</span></div><div class="baris"><span>' + htm(String(trx.metode || '').toUpperCase()) + '</span><span>' + htm(rpCetak(trx.bayar)) + '</span></div>' + (trx.metode === 'tunai' ? '<div class="baris"><span>Kembali</span><span>' + htm(rpCetak(trx.kembali)) + '</span></div>' : '') +
@@ -1650,6 +1836,7 @@ sel.value = cabangTransaksiAktif || '';
     win.document.open(); win.document.write(html); win.document.close();
     toast('Pilih printer USB / Wi-Fi pada dialog cetak perangkat.');
   }
+  
   // ---------- Kelola produk (server GAS, per cabang) ----------
   var cabangKatalogAktif = '';
   var dataKatalogServer = [];
@@ -2481,10 +2668,17 @@ sel.value = cabangTransaksiAktif || '';
         var subtotalDetail = Number(it.subtotal);
         var adaSubtotalDetail = it.subtotal !== null && it.subtotal !== undefined && Number.isFinite(subtotalDetail);
         var diskonTercatat = Math.max(0, Number(it.diskon_item) || 0);
-        var diskonItem = qty > 0
-          ? Math.min(Math.max(0, bruto), adaSubtotalDetail ? Math.max(0, bruto - subtotalDetail) : diskonTercatat)
-          : 0;
-        var nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
+        var diskonItem = 0;
+        var nettoItem = bruto;
+        if (qty > 0) {
+          diskonItem = Math.min(Math.max(0, bruto), adaSubtotalDetail ? Math.max(0, bruto - subtotalDetail) : diskonTercatat);
+          nettoItem = adaSubtotalDetail ? subtotalDetail : bruto - diskonItem;
+        } else if (qty < 0) {
+          // Untuk item retur, diskon retur bernilai negatif agar Brutto - Disc = Netto tetap konsisten
+          var discRet = adaSubtotalDetail ? Math.max(0, Math.abs(bruto) - Math.abs(subtotalDetail)) : Math.min(Math.abs(bruto), diskonTercatat);
+          diskonItem = -discRet;
+          nettoItem = adaSubtotalDetail ? subtotalDetail : bruto + discRet;
+        }
         var key = jenis === 'supplier' ? (idSupplier || supplier) : (pid || String(it.nama || 'Produk'));
         if (!grupTrx[key]) grupTrx[key] = jenis === 'supplier'
           ? { id: idSupplier, nama: supplier, qty: 0, bruto: 0, omzet: 0, potongan: 0 }
@@ -2494,12 +2688,10 @@ sel.value = cabangTransaksiAktif || '';
         grupTrx[key].omzet += nettoItem;
         grupTrx[key].potongan += diskonItem;
       });
-      var dasarDiskon = Object.keys(grupTrx).reduce(function (s,k) { return s + Math.max(0, grupTrx[k].omzet); }, 0);
+      var dasarDiskon = Object.keys(grupTrx).reduce(function (s, k) { return s + Math.max(0, grupTrx[k].omzet); }, 0);
       Object.keys(grupTrx).forEach(function (key) {
         var x = grupTrx[key];
         var diskonTrx = dasarDiskon > 0 && x.omzet > 0 ? (Number(trx.diskon) || 0) * x.omzet / dasarDiskon : 0;
-        // Alokasi diskon nota dihitung dari seluruh item transaksi terlebih dahulu,
-        // baru hasilnya disaring agar filter supplier tidak mengambil diskon nota penuh.
         if (jenis === 'barang' && filterSupplier && x.supplier !== filterSupplier) return;
         if (!grupTotal[key]) grupTotal[key] = jenis === 'supplier'
           ? { id: x.id, nama: x.nama, qty: 0, bruto: 0, omzet: 0, potongan: 0, transaksi: 0 }
@@ -2513,8 +2705,6 @@ sel.value = cabangTransaksiAktif || '';
     });
     return Object.keys(grupTotal).map(function (k) {
       var x = grupTotal[k];
-      // Jika qty penjualan dan retur saling meniadakan, jangan sisakan nilai diskon
-      // transaksi asal sebagai brutto/netto negatif pada laporan barang.
       if (Math.abs(Number(x.qty) || 0) < 0.000001) {
         x.qty = 0;
         x.bruto = 0;
@@ -2522,7 +2712,7 @@ sel.value = cabangTransaksiAktif || '';
         x.omzet = 0;
       }
       return x;
-    }).sort(function (a,b) { return b.omzet-a.omzet; });
+    }).sort(function (a, b) { return b.omzet - a.omzet; });
   }
 
   function renderLaporan() {
@@ -2728,7 +2918,7 @@ sel.value = cabangTransaksiAktif || '';
         var mode = selKoneksi.value;
         wrapBt.hidden = mode !== 'bluetooth';
         wrapLebar.style.display = mode === 'none' ? 'none' : '';
-        wrapAuto.style.display = mode === 'none' ? 'none' : 'flex';
+        wrapAuto.style.display = 'flex';
         if (btPrinterChar) infoBt.innerHTML = '<b style="color:var(--utama)">✓ Terhubung:</b> ' + esc(cfg.namaBt || 'Printer Bluetooth');
         else if (cfg.namaBt) infoBt.textContent = 'Tersimpan: ' + cfg.namaBt + ' (klik Hubungkan untuk mengaktifkan sesi)';
         else infoBt.textContent = 'Status: Belum ada perangkat Bluetooth terhubung';
