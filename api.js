@@ -1,33 +1,32 @@
-/* Kasir POS Gravion — koneksi aman ke Google Apps Script (v1.2.2). */
+/* Kasir POS Gravion — koneksi aman via doPost ke Google Apps Script (v1.2.4(8)). */
 (function () {
   'use strict';
+
   var API_URL = 'https://script.google.com/macros/s/AKfycbyBrSwEFYQvfCbyHhJBl8ko4c1VW-JowhThdkMyHbubeu2-YPrAT9Bcg9lUAdKQJQZl/exec';
+  var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V2';
+  var STICKY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  var ALLOW_JSONP_FALLBACK = true; // Set false setelah POST teruji lolos di GitHub Pages & APK
+  var MAX_JSONP_URL_LENGTH = 7500;
   var sequence = 0;
-  var MAX_URL_LENGTH = 7500;
-  var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V1';
 
-  // Daftar lengkap action mutasi yang wajib membawa client_id idempotensi di GAS v1.2.2
-  const MUTATION_ACTIONS = new Set([
-      "simpanTransaksi",
-      "batalTransaksi",
-      "editTransaksi",
-      "tambahBarang",
-      "updateBarang",
-      "hapusBarang",
-      "simpanStokCabang",
-      "importStokCabang",
-      "importStokCabangBatch",
-      "importBarangBaru",
-      "importBarangBatch",
-      "importPerubahanBarang",
-      "importPerubahanBarangBatch",
-      "tambahUser",
-      "updateUser",
-      "hapusUser",
-      "setBaselineStok"
-    ]);
+  // Selaras 100% dengan seluruh action di route_() Code.gs yang memakai requireClientId_()
+  var MUTATION_ACTIONS = new Set([
+    'simpanTransaksi',
+    'batalkanTransaksi',
+    'editTransaksi',
+    'stokMasuk',
+    'returBarang',
+    'transferStok',
+    'koreksiStok',
+    'saveStokCabang',
+    'importStokCabang',
+    'importStokCabangBatch',
+    'importBarangBaru',
+    'importBarangBatch',
+    'importPerubahanBarang',
+    'importPerubahanBarangBatch'
+  ]);
 
-  // Menyimpan promise mutasi yang sedang berjalan agar double-click tidak mengirim 2x
   var inFlightMutations = {};
   var sessionExpiredHandler = null;
 
@@ -44,22 +43,41 @@
     return (h >>> 0).toString(36);
   }
 
+  function getStorage() {
+    try { if (window.localStorage) return window.localStorage; } catch (e) {}
+    try { if (window.sessionStorage) return window.sessionStorage; } catch (e) {}
+    return null;
+  }
+
   function loadStickyMap() {
+    var store = getStorage();
+    if (!store) return {};
     try {
-      return JSON.parse(sessionStorage.getItem(STICKY_STORAGE_KEY) || '{}') || {};
+      var raw = JSON.parse(store.getItem(STICKY_STORAGE_KEY) || '{}') || {};
+      var now = Date.now();
+      var cleaned = {};
+      Object.keys(raw).forEach(function (k) {
+        if (raw[k] && raw[k].cid && (!raw[k].ts || (now - raw[k].ts) < STICKY_TTL_MS)) {
+          cleaned[k] = raw[k];
+        }
+      });
+      return cleaned;
     } catch (e) {
       return {};
     }
   }
 
   function saveStickyMap(map) {
+    var store = getStorage();
+    if (!store) return;
     try {
       var keys = Object.keys(map);
-      if (keys.length > 50) {
-        keys.slice(0, keys.length - 50).forEach(function (k) { delete map[k]; });
+      if (keys.length > 100) {
+        keys.sort(function (a, b) { return (map[a].ts || 0) - (map[b].ts || 0); });
+        keys.slice(0, keys.length - 100).forEach(function (k) { delete map[k]; });
       }
-      sessionStorage.setItem(STICKY_STORAGE_KEY, JSON.stringify(map));
-    } catch (e) { /* abaikan jika mode privat membatasi storage */ }
+      store.setItem(STICKY_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
   }
 
   function buatFingerprintMutasi(action, params) {
@@ -70,9 +88,8 @@
     return action + ':' + hashRingan(JSON.stringify(clone));
   }
 
-  // Menghasilkan client_id tetap (sticky) jika payload yang sama di-retry setelah timeout/error
   function resolveStickyClientId(action, params) {
-    if (params.client_id) {
+    if (params.client_id && String(params.client_id).trim()) {
       return { clientId: String(params.client_id).trim(), fingerprint: null };
     }
     var fp = buatFingerprintMutasi(action, params);
@@ -99,25 +116,35 @@
     var s = String(msg || '').toLowerCase();
     return s.indexOf('sesi berakhir') >= 0 ||
            s.indexOf('sesi tidak ditemukan') >= 0 ||
-           s.indexOf('hak akses berubah') >= 0;
+           s.indexOf('sesi telah mencapai batas') >= 0 ||
+           s.indexOf('sesi perangkat telah dicabut') >= 0 ||
+           s.indexOf('hak akses berubah') >= 0 ||
+           s.indexOf('hak akses cabang admin berubah') >= 0;
   }
 
-  function jsonp(action, params) {
-    params = Object.assign({}, params || {});
-    var isMutation = MUTATION_ACTIONS.has(action);
-    var stickyInfo = { clientId: null, fingerprint: null };
+  // Hanya hapus client_id jika server secara eksplisit menolak validasi sebelum perubahan data terjadi.
+  // Jika error bersifat internal/timeout/ambigu, client_id WAJIB dipertahankan agar retry idempoten.
+  function isSafePreMutationRejection(msg) {
+    var s = String(msg || '').toLowerCase();
+    return isSessionError(s) ||
+           s.indexOf('wajib diisi') >= 0 ||
+           s.indexOf('wajib ditentukan') >= 0 ||
+           s.indexOf('tidak valid') >= 0 ||
+           s.indexOf('tidak ditemukan') >= 0 ||
+           s.indexOf('tidak cukup') >= 0 ||
+           s.indexOf('tidak mencukupi') >= 0 ||
+           s.indexOf('tidak boleh') >= 0 ||
+           s.indexOf('sudah dibatalkan') >= 0 ||
+           s.indexOf('sudah memiliki') >= 0 ||
+           s.indexOf('akses khusus') >= 0 ||
+           s.indexOf('tidak memiliki akses') >= 0 ||
+           s.indexOf('keranjang transaksi kosong') >= 0 ||
+           s.indexOf('username atau password') >= 0 ||
+           s.indexOf('akun terkunci') >= 0;
+  }
 
-    if (isMutation) {
-      stickyInfo = resolveStickyClientId(action, params);
-      params.client_id = stickyInfo.clientId;
-
-      var flightKey = action + '|' + stickyInfo.clientId;
-      if (inFlightMutations[flightKey]) {
-        return inFlightMutations[flightKey];
-      }
-    }
-
-    var promise = new Promise(function (resolve, reject) {
+  function jsonpFallback(action, params, stickyInfo) {
+    return new Promise(function (resolve, reject) {
       var cb = '__kpg_jsonp_' + Date.now() + '_' + (++sequence);
       var script = document.createElement('script');
       var settled = false;
@@ -146,7 +173,9 @@
           if (isSessionError(errMsg) && typeof sessionExpiredHandler === 'function') {
             try { sessionExpiredHandler(errMsg); } catch (e) {}
           }
-          clearStickyClientId(stickyInfo.fingerprint);
+          if (isSafePreMutationRejection(errMsg)) {
+            clearStickyClientId(stickyInfo.fingerprint);
+          }
           reject(new Error(errMsg));
         }
       };
@@ -161,10 +190,10 @@
       });
 
       var fullUrl = API_URL + '?' + query.toString();
-      if (fullUrl.length > MAX_URL_LENGTH) {
+      if (fullUrl.length > MAX_JSONP_URL_LENGTH) {
         settled = true;
         cleanup();
-        reject(new Error('Ukuran data terlalu besar untuk satu kali kirim (' + fullUrl.length + ' karakter). Perkecil jumlah baris per batch.'));
+        reject(new Error('Jalur POST gagal (CORS/jaringan) dan ukuran data terlalu besar untuk fallback URL.'));
         return;
       }
 
@@ -179,6 +208,87 @@
       script.src = fullUrl;
       document.head.appendChild(script);
     });
+  }
+
+  function callApi(action, params) {
+    params = Object.assign({}, params || {});
+    var isMutation = MUTATION_ACTIONS.has(action);
+    var stickyInfo = { clientId: null, fingerprint: null };
+
+    if (isMutation) {
+      stickyInfo = resolveStickyClientId(action, params);
+      params.client_id = stickyInfo.clientId;
+
+      var flightKey = action + '|' + stickyInfo.clientId;
+      if (inFlightMutations[flightKey]) {
+        return inFlightMutations[flightKey];
+      }
+    }
+
+    var payload = Object.assign({}, params, { action: action });
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      timedOut = true;
+      if (controller) {
+        try { controller.abort(); } catch (e) {}
+      }
+    }, 45000);
+
+    var fetchOpts = {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow',
+      credentials: 'omit'
+    };
+    if (controller) fetchOpts.signal = controller.signal;
+
+    var promise = fetch(API_URL, fetchOpts)
+      .then(function (response) {
+        clearTimeout(timer);
+        if (!response.ok) {
+          throw new Error('HTTP_STATUS_' + response.status);
+        }
+        return response.text();
+      })
+      .then(function (rawText) {
+        var result = null;
+        try {
+          result = JSON.parse(rawText);
+        } catch (parseErr) {
+          throw new Error('INVALID_JSON_RESPONSE');
+        }
+        if (result && (result.ok === true || result.duplicate === true)) {
+          clearStickyClientId(stickyInfo.fingerprint);
+          return result;
+        }
+        var errMsg = (result && result.error) || 'Permintaan ke GAS gagal.';
+        if (isSessionError(errMsg) && typeof sessionExpiredHandler === 'function') {
+          try { sessionExpiredHandler(errMsg); } catch (e) {}
+        }
+        if (isSafePreMutationRejection(errMsg)) {
+          clearStickyClientId(stickyInfo.fingerprint);
+        }
+        var bizErr = new Error(errMsg);
+        bizErr.isServerBusinessResponse = true;
+        throw bizErr;
+      })
+      .catch(function (err) {
+        clearTimeout(timer);
+        if (err && err.isServerBusinessResponse) {
+          throw err;
+        }
+        if (timedOut || (err && err.name === 'AbortError')) {
+          throw new Error('GAS tidak merespons dalam 45 detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.');
+        }
+        // Jika fetch POST gagal karena CORS / blokir WebView APK / network, gunakan fallback JSONP selama transisi
+        if (ALLOW_JSONP_FALLBACK) {
+          console.warn('[KPGApi] POST gagal (' + (err && err.message) + '), beralih ke fallback JSONP untuk:', action);
+          return jsonpFallback(action, params, stickyInfo);
+        }
+        throw new Error('Gagal terhubung ke server GAS melalui POST. Periksa koneksi internet lalu coba lagi.');
+      });
 
     if (isMutation && stickyInfo.clientId) {
       var fKey = action + '|' + stickyInfo.clientId;
@@ -195,16 +305,19 @@
   function hex(buffer) {
     return Array.prototype.map.call(new Uint8Array(buffer), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
+
   function digest(value) {
     if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser harus menggunakan HTTPS dan mendukung Web Crypto.'));
     return crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value))).then(hex);
   }
+
   function randomSalt() {
     if (!window.crypto || !crypto.getRandomValues) throw new Error('Browser tidak mendukung pembuat PIN lokal yang aman.');
     var bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     return hex(bytes);
   }
+
   function derivePin(pin, saltHex) {
     if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser tidak mendukung verifikasi PIN aman.'));
     var salt = new Uint8Array((String(saltHex).match(/.{2}/g) || []).map(function (x) { return parseInt(x, 16); }));
@@ -213,34 +326,38 @@
         return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
       }).then(hex);
   }
+
   function login(username, password) {
     username = String(username || '').trim().toLowerCase();
     password = String(password || '');
     if (!username || !password) return Promise.reject(new Error('Username dan password wajib diisi.'));
-    return jsonp('loginChallenge', { username: username }).then(function (challenge) {
+    return callApi('loginChallenge', { username: username }).then(function (challenge) {
       return digest(challenge.salt + '|' + password).then(function (passwordHash) {
         return digest(challenge.nonce + '|' + passwordHash);
       }).then(function (proof) {
-        return jsonp('loginVerify', { username: username, nonce: challenge.nonce, proof: proof });
+        return callApi('loginVerify', { username: username, nonce: challenge.nonce, proof: proof });
       });
     });
   }
+
   function buatPin(pin) {
     var salt = randomSalt();
     return derivePin(pin, salt).then(function (pinHash) {
       return { salt: salt, pin_hash: pinHash };
     });
   }
+
   function verifikasiPin(pin, salt) {
     return derivePin(pin, salt);
   }
+
   function onSessionExpired(fn) {
     sessionExpiredHandler = typeof fn === 'function' ? fn : null;
   }
 
   window.KPGApi = {
     url: API_URL,
-    call: jsonp,
+    call: callApi,
     makeClientId: buatClientId,
     onSessionExpired: onSessionExpired,
     login: login,
