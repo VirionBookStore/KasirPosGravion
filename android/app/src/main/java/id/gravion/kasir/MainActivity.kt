@@ -259,6 +259,61 @@ class MainActivity : ComponentActivity() {
         val script = """
             (function() {
               if (window.__gravionAndroidHooksInstalled) return;
+              // Web Bluetooth compatibility layer backed by Android Bluetooth Classic (SPP).
+              if (window.GravionAndroid && !navigator.bluetooth) {
+                var btSeq = 0, btPending = {};
+                window.__gravionBluetoothResult = function(id, ok, value) {
+                  var p = btPending[id];
+                  if (!p) return;
+                  delete btPending[id];
+                  if (ok) p.resolve(value); else p.reject(new Error(value || 'Operasi Bluetooth gagal'));
+                };
+                function nativeCall(method, payload) {
+                  return new Promise(function(resolve, reject) {
+                    var id = 'bt-' + (++btSeq);
+                    btPending[id] = { resolve: resolve, reject: reject };
+                    try { window.GravionAndroid[method](payload || id, payload ? id : undefined); }
+                    catch (e) { delete btPending[id]; reject(e); }
+                  });
+                }
+                var fakeCharacteristic = {
+                  properties: { write: true, writeWithoutResponse: true },
+                  writeValue: function(value) { return this.writeValueWithoutResponse(value); },
+                  writeValueWithoutResponse: function(value) {
+                    var bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer || value);
+                    var binary = '';
+                    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+                    var encoded = btoa(binary);
+                    return new Promise(function(resolve, reject) {
+                      var id = 'bt-' + (++btSeq);
+                      btPending[id] = { resolve: resolve, reject: reject };
+                      try { window.GravionAndroid.writeBluetoothData(encoded, id); }
+                      catch (e) { delete btPending[id]; reject(e); }
+                    });
+                  }
+                };
+                var fakeDevice = null;
+                var fakeService = { getCharacteristics: function() { return Promise.resolve([fakeCharacteristic]); } };
+                var fakeServer = { getPrimaryServices: function() { return Promise.resolve([fakeService]); } };
+                var bluetoothCompat = {
+                  requestDevice: function() {
+                    return new Promise(function(resolve, reject) {
+                      var id = 'bt-' + (++btSeq);
+                      btPending[id] = { resolve: function(name) {
+                        fakeDevice = { name: name, gatt: {
+                          connect: function() { return Promise.resolve(fakeServer); },
+                          disconnect: function() {}
+                        }};
+                        resolve(fakeDevice);
+                      }, reject: reject };
+                      try { window.GravionAndroid.selectBluetoothPrinter(id); }
+                      catch (e) { delete btPending[id]; reject(e); }
+                    });
+                  }
+                };
+                try { Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bluetoothCompat }); }
+                catch (e) { navigator.bluetooth = bluetoothCompat; }
+              }
               window.__gravionAndroidHooksInstalled = true;
               window.__gravionReceiptDataUrl = '';
               window.__gravionReceiptName = 'Struk-Gravion.png';
