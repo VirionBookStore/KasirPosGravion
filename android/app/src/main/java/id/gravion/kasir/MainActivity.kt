@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
                 var el = e.target && e.target.closest ? e.target.closest('button') : null;
                 if (!el) return;
                 var id = el.id || '';
-                if (id !== 'btnUnduhStrukImg' && id !== 'btnShareFileWa' && id !== 'btnKirimWaSekarang') return;
+                if (id !== 'btnUnduhStrukImg' && id !== 'btnKirimWaSekarang') return;
                 captureReceipt();
                 var data = window.__gravionReceiptDataUrl;
                 if (!data || !window.GravionAndroid) return;
