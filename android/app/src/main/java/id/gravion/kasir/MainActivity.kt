@@ -1,6 +1,9 @@
 package id.gravion.kasir
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
@@ -21,6 +24,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
@@ -29,6 +33,8 @@ import androidx.core.view.ViewCompat
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
@@ -36,12 +42,49 @@ class MainActivity : ComponentActivity() {
     private var printWebView: WebView? = null
     private var pendingCameraRequest: PermissionRequest? = null
     private val cameraRequestCode = 4102
+    private val bluetoothRequestCode = 4103
+    private val bluetoothExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var printerSocket: BluetoothSocket? = null
+    private var pendingBluetoothCallback: String? = null
+    private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val appUrl = "https://virionbookstore.github.io/KasirPosGravion/"
     private val appHost = "virionbookstore.github.io"
 
     private inner class AndroidBridge {
         @JavascriptInterface
         fun onPageChanged(page: String) { }
+
+        @JavascriptInterface
+        fun selectBluetoothPrinter(callbackId: String) {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                    pendingBluetoothCallback = callbackId
+                    requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), bluetoothRequestCode)
+                } else showPairedBluetoothPrinters(callbackId)
+            }
+        }
+
+        @JavascriptInterface
+        fun writeBluetoothData(base64: String, callbackId: String) {
+            bluetoothExecutor.execute {
+                try {
+                    val socket = printerSocket ?: throw IllegalStateException("Printer belum terhubung")
+                    val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    val output = socket.outputStream
+                    var offset = 0
+                    while (offset < bytes.size) {
+                        val end = minOf(offset + 512, bytes.size)
+                        output.write(bytes, offset, end - offset)
+                        output.flush()
+                        offset = end
+                    }
+                    postBluetoothResult(callbackId, true, "Data struk terkirim")
+                } catch (e: Exception) {
+                    postBluetoothResult(callbackId, false, e.message ?: "Gagal mengirim data ke printer")
+                }
+            }
+        }
 
         @JavascriptInterface
         fun saveReceiptImage(dataUrl: String, fileName: String) {
@@ -130,6 +173,50 @@ class MainActivity : ComponentActivity() {
             if (digits.startsWith("00")) digits = digits.drop(2)
             if (digits.startsWith("0")) digits = "62" + digits.drop(1)
             return digits
+        }
+    }
+
+    private fun postBluetoothResult(callbackId: String, ok: Boolean, message: String) {
+        val id = org.json.JSONObject.quote(callbackId)
+        val msg = org.json.JSONObject.quote(message)
+        runOnUiThread {
+            if (this::webView.isInitialized) {
+                webView.evaluateJavascript("window.__gravionBluetoothResult && window.__gravionBluetoothResult($id,$ok,$msg);", null)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showPairedBluetoothPrinters(callbackId: String) {
+        try {
+            val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+            val adapter: BluetoothAdapter = manager.adapter ?: throw IllegalStateException("Bluetooth tidak tersedia di perangkat ini")
+            if (!adapter.isEnabled) throw IllegalStateException("Aktifkan Bluetooth HP terlebih dahulu")
+            val devices = adapter.bondedDevices.toList().sortedBy { it.name ?: it.address }
+            if (devices.isEmpty()) throw IllegalStateException("Belum ada printer yang dipasangkan. Pasangkan RPP02N melalui Pengaturan Bluetooth HP terlebih dahulu.")
+            val labels = devices.map { "${it.name ?: "Perangkat Bluetooth"} — ${it.address}" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Pilih printer Bluetooth")
+                .setItems(labels) { _, which ->
+                    val device = devices[which]
+                    Toast.makeText(this, "Menghubungkan ke ${device.name ?: device.address}…", Toast.LENGTH_SHORT).show()
+                    bluetoothExecutor.execute {
+                        try {
+                            printerSocket?.close()
+                            val socket = device.createRfcommSocketToServiceRecord(sppUuid)
+                            socket.connect()
+                            printerSocket = socket
+                            postBluetoothResult(callbackId, true, device.name ?: device.address)
+                        } catch (e: Exception) {
+                            printerSocket = null
+                            postBluetoothResult(callbackId, false, "Gagal menghubungkan printer: ${e.message}")
+                        }
+                    }
+                }
+                .setNegativeButton("Batal") { _, _ -> postBluetoothResult(callbackId, false, "Pemilihan printer dibatalkan") }
+                .show()
+        } catch (e: Exception) {
+            postBluetoothResult(callbackId, false, e.message ?: "Bluetooth tidak dapat digunakan")
         }
     }
 
@@ -288,6 +375,15 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == bluetoothRequestCode) {
+            val callback = pendingBluetoothCallback
+            pendingBluetoothCallback = null
+            if (callback != null) {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) showPairedBluetoothPrinters(callback)
+                else postBluetoothResult(callback, false, "Izin Bluetooth diperlukan untuk menghubungkan printer")
+            }
+            return
+        }
         if (requestCode == cameraRequestCode) {
             val request = pendingCameraRequest
             pendingCameraRequest = null
@@ -323,6 +419,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        try { printerSocket?.close() } catch (_: Exception) { }
+        bluetoothExecutor.shutdown()
         printWebView?.let { root.removeView(it); it.destroy(); printWebView = null }
         if (this::webView.isInitialized) webView.destroy()
         super.onDestroy()
