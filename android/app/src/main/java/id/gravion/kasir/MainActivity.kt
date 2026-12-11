@@ -24,7 +24,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
