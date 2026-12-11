@@ -1,4 +1,5 @@
 name: Build Gravion Android APK
+# Rebuild latest branch commit including branch-switch render fix.
 
 on:
   push:
