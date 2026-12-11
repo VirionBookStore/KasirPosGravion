@@ -993,15 +993,13 @@ sel.value = cabangTransaksiAktif || '';
             if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
             else localStorage.setItem('kpg-cabang-transaksi-owner', id);
           } catch (e) {}
-        // Cache cabang terpilih langsung ditampilkan jika tersedia.
-        if (dataKatalogServer.length && terapkanBarangCabangLokal(id, dataKatalogServer)) {
-          tampilkanLoaderCabangKasir = false;
-        } else {
-          D.produk = [];
-          sumberProdukPOS = null;
-          D.kategori = [];
-          renderPOS();
-        }
+        // Satu jalur LOCAL-FIRST: muat cache cabang melalui muatBarangUntukCabang().
+        // Hindari menerapkan cache dua kali (di sini dan di dalam fungsi muat),
+        // karena render ganda menimbulkan efek berkedip saat berpindah cabang.
+        D.produk = [];
+        sumberProdukPOS = null;
+        D.kategori = [];
+        renderPOS();
       } else {
         try { localStorage.removeItem('kpg-cabang-transaksi-owner'); } catch (e) {}
         renderPOS();
