@@ -3,7 +3,8 @@ name: Build Gravion Android APK
 on:
   push:
     branches:
-      - android-apk-build
+      - reconcile/android-build-from-main
+      - main
     paths:
       - "android/**"
       - ".github/workflows/build-apk.yml"
