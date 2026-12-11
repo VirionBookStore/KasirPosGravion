@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
             (function() {
               if (window.__gravionAndroidHooksInstalled) return;
               // Web Bluetooth compatibility layer backed by Android Bluetooth Classic (SPP).
-              if (window.GravionAndroid && !navigator.bluetooth) {
+              if (window.GravionAndroid) {
                 var btSeq = 0, btPending = {};
                 window.__gravionBluetoothResult = function(id, ok, value) {
                   var p = btPending[id];
