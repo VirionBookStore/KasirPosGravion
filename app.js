@@ -1634,15 +1634,8 @@ sel.value = cabangTransaksiAktif || '';
             }
             var xL = rowBytes & 255, xH = rowBytes >> 8;
             var yL = h & 255, yH = h >> 8;
-            var cmd = new Uint8Array(8 + raster.length + 4);
-            cmd.set([0x1B,0x40,0x1B,0x61,0x01,0x1D,0x76,0x30], 0);
-            // GS v 0 m xL xH yL yH
-            cmd[5] = 0x1D; cmd[6] = 0x76; cmd[7] = 0x30;
-            // Mode + dimensions follow the command prefix.
-            var full = new Uint8Array(8 + raster.length + 1);
-            full.set([0x1B,0x61,0x01,0x1D,0x76,0x30,0x00,xL,xH,yL,yH]);
-            // Allocate exact header (11 bytes) plus raster bytes.
-            full = new Uint8Array(11 + raster.length);
+            // GS v 0 m xL xH yL yH: header 11 bytes + bitmap raster.
+            var full = new Uint8Array(11 + raster.length);
             full.set([0x1B,0x61,0x01,0x1D,0x76,0x30,0x00,xL,xH,yL,yH], 0);
             full.set(raster, 11);
             resolve(full);
