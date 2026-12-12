@@ -1570,7 +1570,9 @@ sel.value = cabangTransaksiAktif || '';
     if (!btPrinterChar) {
       return Promise.reject(new Error('Printer Bluetooth belum terhubung. Hubungkan di Pengaturan atau gunakan cetak dialog sistem.'));
     }
-    var lebarChar = pengaturanPrinter().lebar === '80' ? 48 : 32;
+    var lebarKertas = pengaturanPrinter().lebar;
+    var lebarChar = lebarKertas === '80' ? 48 : 32;
+    var lebarDot = lebarKertas === '80' ? 576 : 384;
     var garis = '-'.repeat(lebarChar) + '\n';
     function barisLR(kiri, kanan) {
       kiri = String(kiri || ''); kanan = String(kanan || '');
@@ -1600,17 +1602,82 @@ sel.value = cabangTransaksiAktif || '';
     if (trx.metode === 'tunai') teks += barisLR('Kembali', rp(trx.kembali));
     teks += garis + '\x1B\x61\x01' + (toko.footer || 'Terima kasih!') + '\n\n\n\x1D\x56\x00';
 
-    var encoder = new TextEncoder();
-    var data = encoder.encode(teks);
-    var chunks = [];
-    for (var i = 0; i < data.length; i += 100) chunks.push(data.slice(i, i + 100));
-    return chunks.reduce(function (p, chunk) {
-      return p.then(function () {
-        return btPrinterChar.writeValueWithoutResponse
-          ? btPrinterChar.writeValueWithoutResponse(chunk)
-          : btPrinterChar.writeValue(chunk);
+    // Ubah logo PNG menjadi bitmap hitam-putih ESC/POS (GS v 0).
+    // Logo dicetak lebih dahulu dan rata tengah; jika gagal dimuat, struk teks
+    // tetap dicetak seperti biasa tanpa menggagalkan transaksi.
+    function siapkanBitmapLogo() {
+      return new Promise(function (resolve) {
+        if (!KONFIG.logo) return resolve(null);
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var maxW = Math.min(lebarDot - 24, 360);
+            var scale = Math.min(1, maxW / img.naturalWidth, 150 / img.naturalHeight);
+            var w = Math.max(1, Math.round(img.naturalWidth * scale));
+            var h = Math.max(1, Math.round(img.naturalHeight * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            var ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            var rgba = ctx.getImageData(0, 0, w, h).data;
+            var rowBytes = Math.ceil(w / 8);
+            var raster = new Uint8Array(rowBytes * h);
+            for (var y = 0; y < h; y++) {
+              for (var x = 0; x < w; x++) {
+                var p = (y * w + x) * 4;
+                var gray = (rgba[p] * 299 + rgba[p + 1] * 587 + rgba[p + 2] * 114) / 1000;
+                if (rgba[p + 3] > 32 && gray < 175) {
+                  raster[y * rowBytes + (x >> 3)] |= (0x80 >> (x & 7));
+                }
+              }
+            }
+            var xL = rowBytes & 255, xH = rowBytes >> 8;
+            var yL = h & 255, yH = h >> 8;
+            var cmd = new Uint8Array(8 + raster.length + 4);
+            cmd.set([0x1B,0x40,0x1B,0x61,0x01,0x1D,0x76,0x30], 0);
+            // GS v 0 m xL xH yL yH
+            cmd[5] = 0x1D; cmd[6] = 0x76; cmd[7] = 0x30;
+            // Mode + dimensions follow the command prefix.
+            var full = new Uint8Array(8 + raster.length + 1);
+            full.set([0x1B,0x61,0x01,0x1D,0x76,0x30,0x00,xL,xH,yL,yH]);
+            // Allocate exact header (11 bytes) plus raster bytes.
+            full = new Uint8Array(11 + raster.length);
+            full.set([0x1B,0x61,0x01,0x1D,0x76,0x30,0x00,xL,xH,yL,yH], 0);
+            full.set(raster, 11);
+            resolve(full);
+          } catch (e) {
+            console.warn('Logo struk tidak dapat diubah menjadi bitmap:', e);
+            resolve(null);
+          }
+        };
+        img.onerror = function () { console.warn('Logo struk tidak ditemukan:', KONFIG.logo); resolve(null); };
+        img.src = new URL(KONFIG.logo, location.href).href;
       });
-    }, Promise.resolve());
+    }
+
+    function kirimBytes(data) {
+      if (!data || !data.length) return Promise.resolve();
+      var chunks = [];
+      for (var i = 0; i < data.length; i += 100) chunks.push(data.slice(i, i + 100));
+      return chunks.reduce(function (p, chunk) {
+        return p.then(function () {
+          return btPrinterChar.writeValueWithoutResponse
+            ? btPrinterChar.writeValueWithoutResponse(chunk)
+            : btPrinterChar.writeValue(chunk);
+        });
+      }, Promise.resolve());
+    }
+
+    return siapkanBitmapLogo().then(function (bitmap) {
+      return kirimBytes(bitmap).then(function () {
+        // Feed satu baris setelah bitmap sebelum teks header.
+        var jeda = bitmap ? new Uint8Array([0x0A]) : new Uint8Array(0);
+        return kirimBytes(jeda);
+      });
+    }).then(function () {
+      return kirimBytes(new TextEncoder().encode(teks));
+    });
   }
 
   function buatGambarStrukCanvas(trx) {
