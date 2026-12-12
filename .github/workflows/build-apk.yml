@@ -9,6 +9,9 @@ on:
       - main
     paths:
       - "android/**"
+      - "app.js"
+      - "style.css"
+      - "index.html"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
