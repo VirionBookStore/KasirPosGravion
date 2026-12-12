@@ -943,6 +943,7 @@
   var timerPilihCabangKasir = null;
   var tampilkanLoaderCabangKasir = false;
   var sedangMuatCabangKasir = false;
+  var sedangGantiCabangKasir = false;
   var cabangTransaksiAktif = '';
   var daftarCabangTransaksi = [];
   function siapkanPilihCabangTransaksi() {
@@ -982,36 +983,33 @@ sel.value = cabangTransaksiAktif || '';
         toast('Selesaikan atau kosongkan keranjang sebelum pindah cabang.');
         return;
       }
-      // Pilihan terbaru langsung menjadi sumber kebenaran. Respons request lama
-      // tidak boleh mengubah dropdown, stok, atau katalog cabang yang sedang aktif.
+      // Siapkan perpindahan tanpa mengosongkan katalog yang sedang tampil.
+      // Cabang aktif baru hanya ditetapkan setelah cache/server cabang tujuan siap.
       var requestId = ++nomorPermintaanCabangKasir;
       if (timerPilihCabangKasir) clearTimeout(timerPilihCabangKasir);
-      cabangTransaksiAktif = id;
-      tampilkanLoaderCabangKasir = true;
-      if (id) {
-          try {
-            if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
-            else localStorage.setItem('kpg-cabang-transaksi-owner', id);
-          } catch (e) {}
-        // Satu jalur LOCAL-FIRST: muat cache cabang melalui muatBarangUntukCabang().
-        // Hindari menerapkan cache dua kali (di sini dan di dalam fungsi muat),
-        // karena render ganda menimbulkan efek berkedip saat berpindah cabang.
-        D.produk = [];
-        sumberProdukPOS = null;
-        D.kategori = [];
-        renderPOS();
-      } else {
-        try { localStorage.removeItem('kpg-cabang-transaksi-owner'); } catch (e) {}
-        renderPOS();
-      }
-      // Debounce singkat: hanya pilihan terakhir yang dikirim ke GAS.
+      sedangGantiCabangKasir = true;
+      tampilkanLoaderCabangKasir = false;
+      // Pilihan cabang terbaru tetap dapat berubah cepat; requestId mencegah
+      // respons lama menimpa hasil pilihan yang lebih baru.
       timerPilihCabangKasir = setTimeout(function () {
         if (requestId !== nomorPermintaanCabangKasir) return;
         var proses = id ? muatBarangUntukCabang(id, requestId) : muatSemuaBarangOwner(requestId);
-        proses.catch(function (e) {
+        proses.then(function () {
+          if (requestId !== nomorPermintaanCabangKasir) return;
+          sedangGantiCabangKasir = false;
+          if (id) {
+            try {
+              if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
+              else localStorage.setItem('kpg-cabang-transaksi-owner', id);
+            } catch (e) {}
+          } else {
+            try { localStorage.removeItem('kpg-cabang-transaksi-owner'); } catch (e) {}
+          }
+        }).catch(function (e) {
           if (requestId === nomorPermintaanCabangKasir) {
+            sedangGantiCabangKasir = false;
             tampilkanLoaderCabangKasir = false;
-            renderPOS();
+            sel.value = cabangSebelumnya;
             toast((id ? 'Gagal memuat cabang: ' : 'Gagal memuat seluruh cabang: ') + e.message);
           }
         });
@@ -1037,6 +1035,7 @@ sel.value = cabangTransaksiAktif || '';
     });
     produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
     tampilkanLoaderCabangKasir = false;
+    sedangGantiCabangKasir = false;
     renderPOS();
     simpan().catch(function (e) { console.warn('Snapshot cabang belum tersimpan:', e); });
     return true;
@@ -1093,7 +1092,9 @@ sel.value = cabangTransaksiAktif || '';
         return D.produk;
       }
       // Cache belum tersedia: fallback ke pemuatan server normal.
-      tampilkanLoaderCabangKasir = true; sedangMuatCabangKasir = true;
+      // Pertahankan katalog lama selama data cabang tujuan dimuat.
+      // Interaksi tambah produk dikunci oleh sedangGantiCabangKasir.
+      tampilkanLoaderCabangKasir = false; sedangMuatCabangKasir = true;
       return KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
         if (rid !== nomorPermintaanCabangKasir) return D.produk;
         if (!Array.isArray(r.data)) throw new Error('Respons stok cabang tidak valid.');
@@ -1104,7 +1105,7 @@ sel.value = cabangTransaksiAktif || '';
         D.stokPerCabang[cabang]={};
         D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
         produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
-        tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false;
+        tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false; sedangGantiCabangKasir=false;
         renderPOS();
         var saveBranchCache = window.KPGStorage && KPGStorage.setMeta
           ? KPGStorage.setMeta('catalog:v3:CABANG:' + cabang, {data:r.data, savedAt:Date.now()}).catch(function(e){console.warn('Cache cabang gagal disimpan:',e);})
@@ -1112,7 +1113,7 @@ sel.value = cabangTransaksiAktif || '';
         return saveBranchCache.then(function(){return simpan();}).then(function(){return D.produk;});
       });
     }).catch(function(err){
-      if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;renderPOS();}
+      if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;sedangGantiCabangKasir=false;}
       throw err;
     });
   }
@@ -1216,6 +1217,7 @@ sel.value = cabangTransaksiAktif || '';
     });
   }
   function pilihVarian(p) {
+    if (sedangGantiCabangKasir) return toast('Sedang memuat stok cabang baru. Tunggu sebentar.');
     if (!p || Number(p.stok || 0) <= 0) return toast('Stok barang tidak tersedia.');
     return bukaPilihanVarian(p);
   }
