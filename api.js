@@ -99,6 +99,8 @@
     var s = String(msg || '').toLowerCase();
     return s.indexOf('sesi berakhir') >= 0 ||
            s.indexOf('sesi tidak ditemukan') >= 0 ||
+           s.indexOf('sesi telah mencapai batas') >= 0 ||
+           s.indexOf('sesi perangkat telah dicabut') >= 0 ||
            s.indexOf('hak akses berubah') >= 0;
   }
 
