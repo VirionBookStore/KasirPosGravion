@@ -3,6 +3,15 @@ name: Build Gravion Android APK
 # Include reduced-motion cashier catalog refresh fix.
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - "app.js"
+      - "style.css"
+      - "index.html"
+      - ".github/workflows/build-apk.yml"
   push:
     branches:
       - reconcile/android-build-from-main
