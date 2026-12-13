@@ -201,20 +201,6 @@
     if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser harus menggunakan HTTPS dan mendukung Web Crypto.'));
     return crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value))).then(hex);
   }
-  function randomSalt() {
-    if (!window.crypto || !crypto.getRandomValues) throw new Error('Browser tidak mendukung pembuat PIN lokal yang aman.');
-    var bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return hex(bytes);
-  }
-  function derivePin(pin, saltHex) {
-    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser tidak mendukung verifikasi PIN aman.'));
-    var salt = new Uint8Array((String(saltHex).match(/.{2}/g) || []).map(function (x) { return parseInt(x, 16); }));
-    return crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits'])
-      .then(function (key) {
-        return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
-      }).then(hex);
-  }
   function login(username, password) {
     username = String(username || '').trim().toLowerCase();
     password = String(password || '');
@@ -227,15 +213,6 @@
       });
     });
   }
-  function buatPin(pin) {
-    var salt = randomSalt();
-    return derivePin(pin, salt).then(function (pinHash) {
-      return { salt: salt, pin_hash: pinHash };
-    });
-  }
-  function verifikasiPin(pin, salt) {
-    return derivePin(pin, salt);
-  }
   function onSessionExpired(fn) {
     sessionExpiredHandler = typeof fn === 'function' ? fn : null;
   }
@@ -245,8 +222,6 @@
     call: jsonp,
     makeClientId: buatClientId,
     onSessionExpired: onSessionExpired,
-    login: login,
-    createOfflinePin: buatPin,
-    verifyOfflinePin: verifikasiPin
+    login: login
   };
 })();
