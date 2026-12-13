@@ -156,6 +156,8 @@ main{overflow:auto;height:100%}
 .chip.aktif .chip-n{background:color-mix(in srgb,var(--isi-utama) 20%,transparent);color:inherit}
 .grid-produk{display:grid;grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:14px}
 .kartu-produk{position:relative;background:var(--kartu);border:1px solid var(--garis);border-radius:var(--r-besar);padding:10px 10px 14px;text-align:left;display:flex;flex-direction:column;gap:10px;box-shadow:var(--bayang);transition:transform .2s var(--halus),box-shadow .2s,border-color .2s;animation:munculPop .42s var(--pegas) both;animation-delay:calc(var(--i,0) * 35ms)}
+/* Katalog kasir sering dirender ulang saat pergantian cabang; hindari animasi masuk berulang yang tampak berkedip. */
+#gridProduk .kartu-produk{animation:none!important}
 .kartu-produk:hover{transform:translateY(-3px);box-shadow:var(--bayang-tinggi)}
 .kartu-produk:hover .ilus{transform:scale(1.06) rotate(-2deg)}
 .kartu-produk:active{transform:scale(.97)}

@@ -324,47 +324,40 @@
   }
 
   // ---------- Sesi kasir ----------
-  var pengguna = null, pinBuffer = '', kasirDipilih = null;
+  var pengguna = null, timerSesiBerakhir = null;
   function isAdmin() { return !!pengguna && (pengguna.peran === 'admin' || pengguna.peran === 'owner'); }
   function isOwner() { return !!pengguna && pengguna.peran === 'owner'; }
 
-  function tampilMasuk() {
+  function tampilMasuk(pesan) {
     $('#aplikasi').hidden = true; $('#layarMasuk').hidden = false;
     $('#masukToko').textContent = D.toko.nama;
     var mi = $('#masukIlus'); if (mi) mi.innerHTML = D.produk.slice(0, 6).map(function (p, n) { return '<span class="thumb" data-nada="' + nadaDari(p.kategori + p.nama) + '" style="--i:' + n + '">' + ilustrasi(p) + '</span>'; }).join('');
-    kasirDipilih = D.offlineUsers[0] || null; pinBuffer = '';
-    $('#daftarKasir').innerHTML = D.offlineUsers.length ? D.offlineUsers.map(function (k) { return '<button data-id="' + esc(k.id_user) + '">' + esc(k.nama) + '</button>'; }).join('') : '<span class="redup kecil">Belum ada PIN offline. Login online terlebih dahulu.</span>';
-    $$('#daftarKasir button').forEach(function (b) {
-      b.classList.toggle('aktif', !!kasirDipilih && b.dataset.id === kasirDipilih.id_user);
-      b.onclick = function () {
-        kasirDipilih = D.offlineUsers.find(function (k) { return k.id_user === b.dataset.id; });
-        pinBuffer = ''; tampilMasuk.titik();
-        $$('#daftarKasir button').forEach(function (x) { x.classList.toggle('aktif', x === b); });
-      };
-    });
-    $('#pinTitik').hidden = !kasirDipilih;
-    $('#padPin').hidden = !kasirDipilih;
-    tampilMasuk.titik();
+    if (pesan) $('#loginOnlineStatus').textContent = pesan;
   }
-  tampilMasuk.titik = function () { $$('#pinTitik i').forEach(function (i, n) { i.classList.toggle('isi', n < pinBuffer.length); }); };
-  function ketikPin(k) {
-    if (!kasirDipilih) return;
-    if (k === 'hapus') pinBuffer = pinBuffer.slice(0, -1);
-    else if (pinBuffer.length < 4) pinBuffer += k;
-    tampilMasuk.titik();
-    if (pinBuffer.length === 4) {
-      var target = kasirDipilih, pin = pinBuffer;
-      KPGApi.verifyOfflinePin(pin, target.salt).then(function (hash) {
-        if (hash === target.pin_hash) {
-          masuk({ id: target.id_user, id_user: target.id_user, nama: target.nama, username: target.username,
-            peran: normalisasiRoleUser(target), id_cabang: normalisasiIdCabang(target), offline: true }, null);
-        } else salahkanPin();
-      }).catch(function () { salahkanPin(); });
+  function hapusSesiLokal() {
+    if (timerSesiBerakhir) { clearTimeout(timerSesiBerakhir); timerSesiBerakhir = null; }
+    try {
+      ['kpg-token','kpg-user','kpg-token-exp','kasir-sesi'].forEach(function (key) { localStorage.removeItem(key); });
+    } catch (e) {}
+  }
+  function keluarOtomatis(pesan) {
+    hapusSesiLokal();
+    pengguna = null;
+    keranjang = [];
+    tampilMasuk(pesan || 'Sesi berakhir. Silakan login kembali dengan username dan password.');
+  }
+  function jadwalkanLogoutSesi(expAt) {
+    if (timerSesiBerakhir) clearTimeout(timerSesiBerakhir);
+    var sisa = Number(expAt) - Date.now();
+    if (!Number.isFinite(sisa) || sisa <= 0) {
+      keluarOtomatis('Masa sesi 30 hari telah berakhir. Silakan login kembali.');
+      return;
     }
-  }
-  function salahkanPin() {
-    var t = $('#pinTitik'); t.classList.add('salah');
-    setTimeout(function () { t.classList.remove('salah'); pinBuffer = ''; tampilMasuk.titik(); }, 350);
+    // Batas maksimum setTimeout sekitar 24,8 hari; jadwalkan ulang bila perlu.
+    timerSesiBerakhir = setTimeout(function () {
+      if (Date.now() >= Number(expAt)) keluarOtomatis('Masa sesi 30 hari telah berakhir. Silakan login kembali.');
+      else jadwalkanLogoutSesi(expAt);
+    }, Math.min(sisa, 2140000000));
   }
   function normalisasiRoleUser(u) {
     u = u || {};
@@ -393,7 +386,7 @@
     if (idCab && multi.indexOf(idCab) < 0) multi.unshift(idCab);
     return { id: u.id_user || u.id || '', id_user: u.id_user || u.id || '',
       nama: u.nama || u.name || '', username: u.username || '',
-      peran: role, peran_server: roleServer, id_cabang: idCab, id_cabang_multi: multi, offline: false };
+      peran: role, peran_server: roleServer, id_cabang: idCab, id_cabang_multi: multi, expires_at: Number(u.expires_at) || 0, offline: false };
   }
   function barangDariServer(x) {
     return { id: String(x.id_barang), nama: String(x.nama_barang || ''), kategori: String(x.kategori || 'Umum'),
@@ -469,22 +462,6 @@
     D.lastServerSync = data.server_time || new Date().toISOString();
   }
   function masuk(k, token) {
-    if (k.offline) {
-      var cabangOffline = k.id_cabang || '';
-      var stokCabang = D.stokPerCabang && D.stokPerCabang[cabangOffline];
-      if (!cabangOffline || !stokCabang) {
-        toast('Data stok cabang akun ini belum pernah disimpan di perangkat. Login online sekali saat internet tersedia.');
-        return;
-      }
-      D.produk.forEach(function (p) {
-        // Data cabang yang belum tersimpan bukan berarti stok habis.
-        if (Object.prototype.hasOwnProperty.call(stokCabang, p.id)) {
-          var stokOffline = Number(stokCabang[p.id]);
-          if (Number.isFinite(stokOffline) && stokOffline >= 0) p.stok = stokOffline;
-        }
-      });
-      D.id_cabang_aktif = cabangOffline;
-    }
     pengguna = normalisasiUser(k);
     if (pengguna.peran === 'owner') {
       try { cabangTransaksiAktif = localStorage.getItem('kpg-cabang-transaksi-owner') || ''; } catch (e) { cabangTransaksiAktif = ''; }
@@ -500,20 +477,12 @@
     }
     try {
       if (token) {
+        var expiresAt = Number(k.expires_at) || (Date.now() + 30 * 86400000);
+        k.expires_at = expiresAt;
         localStorage.setItem('kpg-token', token);
         localStorage.setItem('kpg-user', JSON.stringify(k));
-      } else if (k.offline) {
-        // Pertahankan token online hanya bila milik akun yang sama, agar antrean
-        // offline dapat dikirim saat internet kembali tanpa memakai akun lain.
-        var cached = null;
-        try { cached = JSON.parse(localStorage.getItem('kpg-user') || 'null'); } catch (e) {}
-        if (!cached || cached.id_user !== k.id_user) {
-          localStorage.removeItem('kpg-token');
-          localStorage.removeItem('kpg-user');
-        }
-      } else {
-        localStorage.removeItem('kpg-token');
-        localStorage.removeItem('kpg-user');
+        localStorage.setItem('kpg-token-exp', String(expiresAt));
+        jadwalkanLogoutSesi(expiresAt);
       }
       localStorage.setItem('kasir-sesi', k.id_user || k.id);
     } catch (e) {}
@@ -540,38 +509,24 @@
   function loginOnline(e) {
     e.preventDefault();
     var form = e.target, username = form.elements.username.value.trim(), password = form.elements.password.value;
-    var pin = form.elements.pinOffline.value.trim(), status = $('#loginOnlineStatus');
-    var existing = D.offlineUsers.find(function (x) { return String(x.username || '').toLowerCase() === username.toLowerCase(); });
-    if (!existing && !/^\d{4}$/.test(pin)) { status.textContent = 'Login pertama di perangkat ini memerlukan PIN offline 4 angka.'; return; }
-    if (pin && !/^\d{4}$/.test(pin)) { status.textContent = 'PIN offline harus tepat 4 angka.'; return; }
-    status.textContent = 'Memeriksa akun ke GAS...';
+    var status = $('#loginOnlineStatus');
+    status.textContent = 'Memeriksa username dan password ke GAS...';
     form.querySelector('button[type="submit"]').disabled = true;
     KPGApi.login(username, password).then(function (auth) {
       var user = normalisasiUser(auth.user);
+      if (!user.expires_at && auth.expires_in) user.expires_at = Date.now() + Number(auth.expires_in) * 1000;
+      if (!user.expires_at) throw new Error('Server tidak mengirim masa berlaku sesi. Silakan coba login kembali.');
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
         : KPGApi.call('bootstrap', { token: auth.token });
       return pull.then(function (data) {
         if (D.serverInitialized) terapkanSyncPull(data, user); else terapkanBootstrap(data, user);
         if (!user.id_cabang) user.id_cabang = D.id_cabang_aktif || '';
-        var credential = D.offlineUsers.find(function (x) { return x.id_user === user.id_user; });
-        var savePin = pin ? KPGApi.createOfflinePin(pin) : Promise.resolve(null);
-        return savePin.then(function (hashed) {
-          if (!credential && !hashed) throw new Error('PIN offline belum dibuat. Isi PIN 4 angka pada formulir login.');
-          if (credential) {
-            credential.nama = user.nama; credential.username = user.username; credential.peran = user.peran;
-            credential.id_cabang = user.id_cabang;
-          } else {
-            credential = { id_user: user.id_user, nama: user.nama, username: user.username, peran: user.peran, id_cabang: user.id_cabang };
-            D.offlineUsers.push(credential);
-          }
-          if (hashed) { credential.salt = hashed.salt; credential.pin_hash = hashed.pin_hash; }
-          return simpan().then(function () {
-            form.elements.password.value = ''; form.elements.pinOffline.value = '';
-            status.textContent = 'Login berhasil. Data lokal sudah diperbarui.';
-            masuk(user, auth.token);
-            syncPending();
-          });
+        return simpan().then(function () {
+          form.elements.password.value = '';
+          status.textContent = 'Login berhasil. Data lokal sudah diperbarui.';
+          masuk(user, auth.token);
+          syncPending();
         });
       });
     }).catch(function (err) {
@@ -943,6 +898,7 @@
   var timerPilihCabangKasir = null;
   var tampilkanLoaderCabangKasir = false;
   var sedangMuatCabangKasir = false;
+  var sedangGantiCabangKasir = false;
   var cabangTransaksiAktif = '';
   var daftarCabangTransaksi = [];
   function siapkanPilihCabangTransaksi() {
@@ -982,38 +938,33 @@ sel.value = cabangTransaksiAktif || '';
         toast('Selesaikan atau kosongkan keranjang sebelum pindah cabang.');
         return;
       }
-      // Pilihan terbaru langsung menjadi sumber kebenaran. Respons request lama
-      // tidak boleh mengubah dropdown, stok, atau katalog cabang yang sedang aktif.
+      // Siapkan perpindahan tanpa mengosongkan katalog yang sedang tampil.
+      // Cabang aktif baru hanya ditetapkan setelah cache/server cabang tujuan siap.
       var requestId = ++nomorPermintaanCabangKasir;
       if (timerPilihCabangKasir) clearTimeout(timerPilihCabangKasir);
-      cabangTransaksiAktif = id;
-      tampilkanLoaderCabangKasir = true;
-      if (id) {
-          try {
-            if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
-            else localStorage.setItem('kpg-cabang-transaksi-owner', id);
-          } catch (e) {}
-        // Cache cabang terpilih langsung ditampilkan jika tersedia.
-        if (dataKatalogServer.length && terapkanBarangCabangLokal(id, dataKatalogServer)) {
-          tampilkanLoaderCabangKasir = false;
-        } else {
-          D.produk = [];
-          sumberProdukPOS = null;
-          D.kategori = [];
-          renderPOS();
-        }
-      } else {
-        try { localStorage.removeItem('kpg-cabang-transaksi-owner'); } catch (e) {}
-        renderPOS();
-      }
-      // Debounce singkat: hanya pilihan terakhir yang dikirim ke GAS.
+      sedangGantiCabangKasir = true;
+      tampilkanLoaderCabangKasir = false;
+      // Pilihan cabang terbaru tetap dapat berubah cepat; requestId mencegah
+      // respons lama menimpa hasil pilihan yang lebih baru.
       timerPilihCabangKasir = setTimeout(function () {
         if (requestId !== nomorPermintaanCabangKasir) return;
         var proses = id ? muatBarangUntukCabang(id, requestId) : muatSemuaBarangOwner(requestId);
-        proses.catch(function (e) {
+        proses.then(function () {
+          if (requestId !== nomorPermintaanCabangKasir) return;
+          sedangGantiCabangKasir = false;
+          if (id) {
+            try {
+              if (adminMode) localStorage.setItem('kpg-cabang-transaksi-admin', id);
+              else localStorage.setItem('kpg-cabang-transaksi-owner', id);
+            } catch (e) {}
+          } else {
+            try { localStorage.removeItem('kpg-cabang-transaksi-owner'); } catch (e) {}
+          }
+        }).catch(function (e) {
           if (requestId === nomorPermintaanCabangKasir) {
+            sedangGantiCabangKasir = false;
             tampilkanLoaderCabangKasir = false;
-            renderPOS();
+            sel.value = cabangSebelumnya;
             toast((id ? 'Gagal memuat cabang: ' : 'Gagal memuat seluruh cabang: ') + e.message);
           }
         });
@@ -1039,6 +990,7 @@ sel.value = cabangTransaksiAktif || '';
     });
     produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
     tampilkanLoaderCabangKasir = false;
+    sedangGantiCabangKasir = false;
     renderPOS();
     simpan().catch(function (e) { console.warn('Snapshot cabang belum tersimpan:', e); });
     return true;
@@ -1095,7 +1047,9 @@ sel.value = cabangTransaksiAktif || '';
         return D.produk;
       }
       // Cache belum tersedia: fallback ke pemuatan server normal.
-      tampilkanLoaderCabangKasir = true; sedangMuatCabangKasir = true;
+      // Pertahankan katalog lama selama data cabang tujuan dimuat.
+      // Interaksi tambah produk dikunci oleh sedangGantiCabangKasir.
+      tampilkanLoaderCabangKasir = false; sedangMuatCabangKasir = true;
       return KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
         if (rid !== nomorPermintaanCabangKasir) return D.produk;
         if (!Array.isArray(r.data)) throw new Error('Respons stok cabang tidak valid.');
@@ -1106,7 +1060,7 @@ sel.value = cabangTransaksiAktif || '';
         D.stokPerCabang[cabang]={};
         D.produk.forEach(function(p){D.stokPerCabang[cabang][String(p.id)]=Number(p.stok)||0;});
         produkKasirCache=D.produk.map(function(p){return Object.assign({},p);});
-        tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false;
+        tampilkanLoaderCabangKasir=false; sedangMuatCabangKasir=false; sedangGantiCabangKasir=false;
         renderPOS();
         var saveBranchCache = window.KPGStorage && KPGStorage.setMeta
           ? KPGStorage.setMeta('catalog:v3:CABANG:' + cabang, {data:r.data, savedAt:Date.now()}).catch(function(e){console.warn('Cache cabang gagal disimpan:',e);})
@@ -1114,7 +1068,7 @@ sel.value = cabangTransaksiAktif || '';
         return saveBranchCache.then(function(){return simpan();}).then(function(){return D.produk;});
       });
     }).catch(function(err){
-      if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;renderPOS();}
+      if (rid===nomorPermintaanCabangKasir){tampilkanLoaderCabangKasir=false;sedangMuatCabangKasir=false;sedangGantiCabangKasir=false;}
       throw err;
     });
   }
@@ -1218,6 +1172,7 @@ sel.value = cabangTransaksiAktif || '';
     });
   }
   function pilihVarian(p) {
+    if (sedangGantiCabangKasir) return toast('Sedang memuat stok cabang baru. Tunggu sebentar.');
     if (!p || Number(p.stok || 0) <= 0) return toast('Stok barang tidak tersedia.');
     return bukaPilihanVarian(p);
   }
@@ -1570,7 +1525,9 @@ sel.value = cabangTransaksiAktif || '';
     if (!btPrinterChar) {
       return Promise.reject(new Error('Printer Bluetooth belum terhubung. Hubungkan di Pengaturan atau gunakan cetak dialog sistem.'));
     }
-    var lebarChar = pengaturanPrinter().lebar === '80' ? 48 : 32;
+    var lebarKertas = pengaturanPrinter().lebar;
+    var lebarChar = lebarKertas === '80' ? 48 : 32;
+    var lebarDot = lebarKertas === '80' ? 576 : 384;
     var garis = '-'.repeat(lebarChar) + '\n';
     function barisLR(kiri, kanan) {
       kiri = String(kiri || ''); kanan = String(kanan || '');
@@ -1600,17 +1557,75 @@ sel.value = cabangTransaksiAktif || '';
     if (trx.metode === 'tunai') teks += barisLR('Kembali', rp(trx.kembali));
     teks += garis + '\x1B\x61\x01' + (toko.footer || 'Terima kasih!') + '\n\n\n\x1D\x56\x00';
 
-    var encoder = new TextEncoder();
-    var data = encoder.encode(teks);
-    var chunks = [];
-    for (var i = 0; i < data.length; i += 100) chunks.push(data.slice(i, i + 100));
-    return chunks.reduce(function (p, chunk) {
-      return p.then(function () {
-        return btPrinterChar.writeValueWithoutResponse
-          ? btPrinterChar.writeValueWithoutResponse(chunk)
-          : btPrinterChar.writeValue(chunk);
+    // Ubah logo PNG menjadi bitmap hitam-putih ESC/POS (GS v 0).
+    // Logo dicetak lebih dahulu dan rata tengah; jika gagal dimuat, struk teks
+    // tetap dicetak seperti biasa tanpa menggagalkan transaksi.
+    function siapkanBitmapLogo() {
+      return new Promise(function (resolve) {
+        if (!KONFIG.logo) return resolve(null);
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var maxW = Math.min(lebarDot - 24, 360);
+            var scale = Math.min(1, maxW / img.naturalWidth, 150 / img.naturalHeight);
+            var w = Math.max(1, Math.round(img.naturalWidth * scale));
+            var h = Math.max(1, Math.round(img.naturalHeight * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            var ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            var rgba = ctx.getImageData(0, 0, w, h).data;
+            var rowBytes = Math.ceil(w / 8);
+            var raster = new Uint8Array(rowBytes * h);
+            for (var y = 0; y < h; y++) {
+              for (var x = 0; x < w; x++) {
+                var p = (y * w + x) * 4;
+                var gray = (rgba[p] * 299 + rgba[p + 1] * 587 + rgba[p + 2] * 114) / 1000;
+                if (rgba[p + 3] > 32 && gray < 175) {
+                  raster[y * rowBytes + (x >> 3)] |= (0x80 >> (x & 7));
+                }
+              }
+            }
+            var xL = rowBytes & 255, xH = rowBytes >> 8;
+            var yL = h & 255, yH = h >> 8;
+            // GS v 0 m xL xH yL yH: header 11 bytes + bitmap raster.
+            var full = new Uint8Array(11 + raster.length);
+            full.set([0x1B,0x61,0x01,0x1D,0x76,0x30,0x00,xL,xH,yL,yH], 0);
+            full.set(raster, 11);
+            resolve(full);
+          } catch (e) {
+            console.warn('Logo struk tidak dapat diubah menjadi bitmap:', e);
+            resolve(null);
+          }
+        };
+        img.onerror = function () { console.warn('Logo struk tidak ditemukan:', KONFIG.logo); resolve(null); };
+        img.src = new URL(KONFIG.logo, location.href).href;
       });
-    }, Promise.resolve());
+    }
+
+    function kirimBytes(data) {
+      if (!data || !data.length) return Promise.resolve();
+      var chunks = [];
+      for (var i = 0; i < data.length; i += 100) chunks.push(data.slice(i, i + 100));
+      return chunks.reduce(function (p, chunk) {
+        return p.then(function () {
+          return btPrinterChar.writeValueWithoutResponse
+            ? btPrinterChar.writeValueWithoutResponse(chunk)
+            : btPrinterChar.writeValue(chunk);
+        });
+      }, Promise.resolve());
+    }
+
+    return siapkanBitmapLogo().then(function (bitmap) {
+      return kirimBytes(bitmap).then(function () {
+        // Feed satu baris setelah bitmap sebelum teks header.
+        var jeda = bitmap ? new Uint8Array([0x0A]) : new Uint8Array(0);
+        return kirimBytes(jeda);
+      });
+    }).then(function () {
+      return kirimBytes(new TextEncoder().encode(teks));
+    });
   }
 
   function buatGambarStrukCanvas(trx) {
@@ -3150,27 +3165,19 @@ sel.value = cabangTransaksiAktif || '';
 
   function ikatEvent() {
     if (window.KPGApi && KPGApi.onSessionExpired) {
-      // Tetap berada di aplikasi tanpa memunculkan notifikasi pop-up; keluar hanya melalui tombol Keluar.
+      // Sesi yang ditolak GAS langsung diakhiri di perangkat; antrean transaksi lokal tetap aman.
       KPGApi.onSessionExpired(function (msg) {
-        console.warn('Info sesi server:', msg);
+        console.warn('Sesi server berakhir:', msg);
+        keluarOtomatis('Sesi GAS berakhir atau dicabut. Silakan login kembali dengan username dan password. Transaksi lokal yang belum tersinkron tetap disimpan.');
       });
     }
-    var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'hapus'];
-    $('#padPin').innerHTML = pad.map(function (k) { return k ? '<button data-k="' + k + '" aria-label="' + (k === 'hapus' ? 'Hapus' : k) + '">' + (k === 'hapus' ? '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7z"/><path d="M13 9l5 6M18 9l-5 6"/></svg>' : k) + '</button>' : '<span></span>'; }).join('');
-    $('#padPin').onclick = function (e) { var b = e.target.closest('[data-k]'); if (b) ketikPin(b.dataset.k); };
-    document.addEventListener('keydown', function (e) {
-      if ($('#layarMasuk').hidden || (e.target && e.target.closest && e.target.closest('#formLoginOnline'))) return;
-      if (/^\d$/.test(e.key)) ketikPin(e.key);
-      if (e.key === 'Backspace') ketikPin('hapus');
-    });
-
     $('#navBawah').innerHTML = $$('.samping .nav').map(function (b) { return b.outerHTML; }).join('');
     document.addEventListener('click', function (e) { var n = e.target.closest('.nav'); if (n) buka(n.dataset.hal); });
     $('#btnKeluar').onclick = function () {
       var token = null; try { token = localStorage.getItem('kpg-token'); } catch (er) {}
       if (token) KPGApi.call('logout', { token: token }).catch(function () {});
       pengguna = null; keranjang = [];
-      try { localStorage.removeItem('kasir-sesi'); localStorage.removeItem('kpg-token'); localStorage.removeItem('kpg-user'); } catch (er) {}
+      hapusSesiLokal();
       tampilMasuk();
     };
     var konfirmasiKeluarMobile = function () {
@@ -3612,13 +3619,16 @@ sel.value = cabangTransaksiAktif || '';
       [0, 0, 3, 8].forEach(function (i, n) { var p = D.produk[i]; if (p) tambahKeKeranjang(p, p.varian[n % p.varian.length]); });
       return;
     }
-    var token = null, cachedUser = null;
-    try { token = localStorage.getItem('kpg-token'); cachedUser = JSON.parse(localStorage.getItem('kpg-user') || 'null'); } catch (e) {}
-    if (token && cachedUser) {
-      // 1. Langsung tampilkan aplikasi seketika dari data lokal (tanpa layar putih)
+    var token = null, cachedUser = null, expiresAt = 0;
+    try {
+      token = localStorage.getItem('kpg-token');
+      cachedUser = JSON.parse(localStorage.getItem('kpg-user') || 'null');
+      expiresAt = Number(localStorage.getItem('kpg-token-exp')) || Number(cachedUser && cachedUser.expires_at) || 0;
+    } catch (e) {}
+    if (token && cachedUser && expiresAt && Date.now() < expiresAt) {
+      cachedUser.expires_at = expiresAt;
       masuk(cachedUser, token);
-
-      // 2. Jalankan syncPull di latar belakang jika online
+      jadwalkanLogoutSesi(expiresAt);
       if (navigator.onLine) {
         KPGApi.call('syncPull', { token: token, since: D.lastServerSync || '', id_cabang: cachedUser.peran === 'owner' ? '' : cachedUser.id_cabang })
           .then(function (data) {
@@ -3627,18 +3637,21 @@ sel.value = cabangTransaksiAktif || '';
             katalogLastFetchAt = 0;
             return simpan();
           })
-      .then(function () {
-        if (pengguna && ['owner', 'admin'].indexOf(String(pengguna.peran || '').toLowerCase()) >= 0) siapkanPilihCabangTransaksi();
-        if ($('#hal-kasir').classList.contains('aktif')) renderPOS();
-        if ($('#hal-produk').classList.contains('aktif')) renderKelola();
-      })
+          .then(function () {
+            if (pengguna && ['owner', 'admin'].indexOf(String(pengguna.peran || '').toLowerCase()) >= 0) siapkanPilihCabangTransaksi();
+            if ($('#hal-kasir').classList.contains('aktif')) renderPOS();
+            if ($('#hal-produk').classList.contains('aktif')) renderKelola();
+          })
           .catch(function (err) {
-            // Jika server lambat/offline, biarkan user tetap bekerja dengan data lokal
             console.warn('Sync latar belakang tertunda:', err && err.message ? err.message : err);
           });
       }
     } else {
-      tampilMasuk();
+      // Token versi lama tanpa tanggal kedaluwarsa harus divalidasi ulang dengan login online.
+      hapusSesiLokal();
+      tampilMasuk(token && !expiresAt
+        ? 'Silakan login sekali dengan username dan password untuk mengaktifkan masa sesi 30 hari.'
+        : 'Sesi telah berakhir. Silakan login kembali.');
     }
   }
 
