@@ -324,47 +324,18 @@
   }
 
   // ---------- Sesi kasir ----------
-  var pengguna = null, pinBuffer = '', kasirDipilih = null;
+  var pengguna = null;
   function isAdmin() { return !!pengguna && (pengguna.peran === 'admin' || pengguna.peran === 'owner'); }
   function isOwner() { return !!pengguna && pengguna.peran === 'owner'; }
 
   function tampilMasuk() {
-    $('#aplikasi').hidden = true; $('#layarMasuk').hidden = false;
+    $('#aplikasi').hidden = true;
+    $('#layarMasuk').hidden = false;
     $('#masukToko').textContent = D.toko.nama;
-    var mi = $('#masukIlus'); if (mi) mi.innerHTML = D.produk.slice(0, 6).map(function (p, n) { return '<span class="thumb" data-nada="' + nadaDari(p.kategori + p.nama) + '" style="--i:' + n + '">' + ilustrasi(p) + '</span>'; }).join('');
-    kasirDipilih = D.offlineUsers[0] || null; pinBuffer = '';
-    $('#daftarKasir').innerHTML = D.offlineUsers.length ? D.offlineUsers.map(function (k) { return '<button data-id="' + esc(k.id_user) + '">' + esc(k.nama) + '</button>'; }).join('') : '<span class="redup kecil">Belum ada PIN offline. Login online terlebih dahulu.</span>';
-    $$('#daftarKasir button').forEach(function (b) {
-      b.classList.toggle('aktif', !!kasirDipilih && b.dataset.id === kasirDipilih.id_user);
-      b.onclick = function () {
-        kasirDipilih = D.offlineUsers.find(function (k) { return k.id_user === b.dataset.id; });
-        pinBuffer = ''; tampilMasuk.titik();
-        $$('#daftarKasir button').forEach(function (x) { x.classList.toggle('aktif', x === b); });
-      };
-    });
-    $('#pinTitik').hidden = !kasirDipilih;
-    $('#padPin').hidden = !kasirDipilih;
-    tampilMasuk.titik();
-  }
-  tampilMasuk.titik = function () { $$('#pinTitik i').forEach(function (i, n) { i.classList.toggle('isi', n < pinBuffer.length); }); };
-  function ketikPin(k) {
-    if (!kasirDipilih) return;
-    if (k === 'hapus') pinBuffer = pinBuffer.slice(0, -1);
-    else if (pinBuffer.length < 4) pinBuffer += k;
-    tampilMasuk.titik();
-    if (pinBuffer.length === 4) {
-      var target = kasirDipilih, pin = pinBuffer;
-      KPGApi.verifyOfflinePin(pin, target.salt).then(function (hash) {
-        if (hash === target.pin_hash) {
-          masuk({ id: target.id_user, id_user: target.id_user, nama: target.nama, username: target.username,
-            peran: normalisasiRoleUser(target), id_cabang: normalisasiIdCabang(target), offline: true }, null);
-        } else salahkanPin();
-      }).catch(function () { salahkanPin(); });
-    }
-  }
-  function salahkanPin() {
-    var t = $('#pinTitik'); t.classList.add('salah');
-    setTimeout(function () { t.classList.remove('salah'); pinBuffer = ''; tampilMasuk.titik(); }, 350);
+    var mi = $('#masukIlus');
+    if (mi) mi.innerHTML = D.produk.slice(0, 6).map(function (p, n) {
+      return '<span class="thumb" data-nada="' + nadaDari(p.kategori + p.nama) + '" style="--i:' + n + '">' + ilustrasi(p) + '</span>';
+    }).join('');
   }
   function normalisasiRoleUser(u) {
     u = u || {};
@@ -539,13 +510,15 @@
   }
   function loginOnline(e) {
     e.preventDefault();
-    var form = e.target, username = form.elements.username.value.trim(), password = form.elements.password.value;
-    var pin = form.elements.pinOffline.value.trim(), status = $('#loginOnlineStatus');
-    var existing = D.offlineUsers.find(function (x) { return String(x.username || '').toLowerCase() === username.toLowerCase(); });
-    if (!existing && !/^\d{4}$/.test(pin)) { status.textContent = 'Login pertama di perangkat ini memerlukan PIN offline 4 angka.'; return; }
-    if (pin && !/^\d{4}$/.test(pin)) { status.textContent = 'PIN offline harus tepat 4 angka.'; return; }
-    status.textContent = 'Memeriksa akun ke GAS...';
-    form.querySelector('button[type="submit"]').disabled = true;
+    var form = e.target;
+    var username = form.elements.username.value.trim();
+    var password = form.elements.password.value;
+    var status = $('#loginOnlineStatus');
+    var tombol = form.querySelector('button[type="submit"]');
+    if (!username || !password) { status.textContent = 'Username dan password wajib diisi.'; return; }
+    status.textContent = 'Memeriksa akun...';
+    tombol.disabled = true;
+
     KPGApi.login(username, password).then(function (auth) {
       var user = normalisasiUser(auth.user);
       var pull = D.serverInitialized
@@ -554,29 +527,55 @@
       return pull.then(function (data) {
         if (D.serverInitialized) terapkanSyncPull(data, user); else terapkanBootstrap(data, user);
         if (!user.id_cabang) user.id_cabang = D.id_cabang_aktif || '';
-        var credential = D.offlineUsers.find(function (x) { return x.id_user === user.id_user; });
-        var savePin = pin ? KPGApi.createOfflinePin(pin) : Promise.resolve(null);
-        return savePin.then(function (hashed) {
-          if (!credential && !hashed) throw new Error('PIN offline belum dibuat. Isi PIN 4 angka pada formulir login.');
-          if (credential) {
-            credential.nama = user.nama; credential.username = user.username; credential.peran = user.peran;
-            credential.id_cabang = user.id_cabang;
-          } else {
-            credential = { id_user: user.id_user, nama: user.nama, username: user.username, peran: user.peran, id_cabang: user.id_cabang };
+        return KPGApi.createOfflineCredential(password).then(function (credentialHash) {
+          var credential = D.offlineUsers.find(function (x) { return x.id_user === user.id_user; });
+          if (!credential) {
+            credential = { id_user: user.id_user };
             D.offlineUsers.push(credential);
           }
-          if (hashed) { credential.salt = hashed.salt; credential.pin_hash = hashed.pin_hash; }
+          credential.nama = user.nama;
+          credential.username = user.username || username;
+          credential.peran = user.peran;
+          credential.id_cabang = user.id_cabang;
+          credential.salt = credentialHash.salt;
+          credential.password_hash = credentialHash.password_hash;
+          credential.verified_at = Date.now();
           return simpan().then(function () {
-            form.elements.password.value = ''; form.elements.pinOffline.value = '';
-            status.textContent = 'Login berhasil. Data lokal sudah diperbarui.';
+            form.elements.password.value = '';
+            status.textContent = 'Login berhasil. Data lokal siap digunakan saat offline.';
             masuk(user, auth.token);
             syncPending();
           });
         });
       });
+    }).catch(function (onlineError) {
+      // Kredensial lokal hanya digunakan jika server benar-benar tidak dapat dijangkau.
+      return KPGApi.ping().then(function () {
+        throw onlineError;
+      }).catch(function (pingError) {
+        if (pingError === onlineError) throw onlineError;
+        var cached = D.offlineUsers.find(function (x) {
+          return String(x.username || '').toLowerCase() === username.toLowerCase();
+        });
+        if (!cached || !cached.salt || !cached.password_hash) throw new Error('Akun ini belum pernah disiapkan untuk login offline. Login online sekali saat internet tersedia.');
+        if (!cached.verified_at || Date.now() - Number(cached.verified_at) > 30 * 24 * 60 * 60 * 1000) {
+          throw new Error('Verifikasi offline sudah melewati 30 hari. Sambungkan internet dan login online kembali.');
+        }
+        return KPGApi.verifyOfflinePassword(password, cached.salt).then(function (hash) {
+          if (hash !== cached.password_hash) throw new Error('Username atau password salah.');
+          var userOffline = {
+            id: cached.id_user, id_user: cached.id_user, nama: cached.nama,
+            username: cached.username, peran: normalisasiRoleUser(cached),
+            id_cabang: normalisasiIdCabang(cached), offline: true
+          };
+          form.elements.password.value = '';
+          status.textContent = 'Login offline berhasil. Transaksi akan disinkronkan saat internet kembali.';
+          masuk(userOffline, null);
+        });
+      });
     }).catch(function (err) {
-      status.textContent = err.message || 'Login gagal. Periksa koneksi dan akun GAS.';
-    }).finally(function () { form.querySelector('button[type="submit"]').disabled = false; });
+      status.textContent = err.message || 'Login gagal. Periksa koneksi dan akun.';
+    }).finally(function () { tombol.disabled = false; });
   }
   var sedangSync = false;
   function payloadTransaksiLokal(trx) {
@@ -3155,15 +3154,6 @@ sel.value = cabangTransaksiAktif || '';
         console.warn('Info sesi server:', msg);
       });
     }
-    var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'hapus'];
-    $('#padPin').innerHTML = pad.map(function (k) { return k ? '<button data-k="' + k + '" aria-label="' + (k === 'hapus' ? 'Hapus' : k) + '">' + (k === 'hapus' ? '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7z"/><path d="M13 9l5 6M18 9l-5 6"/></svg>' : k) + '</button>' : '<span></span>'; }).join('');
-    $('#padPin').onclick = function (e) { var b = e.target.closest('[data-k]'); if (b) ketikPin(b.dataset.k); };
-    document.addEventListener('keydown', function (e) {
-      if ($('#layarMasuk').hidden || (e.target && e.target.closest && e.target.closest('#formLoginOnline'))) return;
-      if (/^\d$/.test(e.key)) ketikPin(e.key);
-      if (e.key === 'Backspace') ketikPin('hapus');
-    });
-
     $('#navBawah').innerHTML = $$('.samping .nav').map(function (b) { return b.outerHTML; }).join('');
     document.addEventListener('click', function (e) { var n = e.target.closest('.nav'); if (n) buka(n.dataset.hal); });
     $('#btnKeluar').onclick = function () {

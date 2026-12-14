@@ -312,18 +312,18 @@
   }
 
   function randomSalt() {
-    if (!window.crypto || !crypto.getRandomValues) throw new Error('Browser tidak mendukung pembuat PIN lokal yang aman.');
+    if (!window.crypto || !crypto.getRandomValues) throw new Error('Browser tidak mendukung pembuatan kredensial offline yang aman.');
     var bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     return hex(bytes);
   }
 
-  function derivePin(pin, saltHex) {
-    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser tidak mendukung verifikasi PIN aman.'));
+  function deriveOfflinePassword(password, saltHex) {
+    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('Browser tidak mendukung verifikasi password offline yang aman.'));
     var salt = new Uint8Array((String(saltHex).match(/.{2}/g) || []).map(function (x) { return parseInt(x, 16); }));
-    return crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits'])
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(String(password)), 'PBKDF2', false, ['deriveBits'])
       .then(function (key) {
-        return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
+        return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 310000, hash: 'SHA-256' }, key, 256);
       }).then(hex);
   }
 
@@ -340,15 +340,19 @@
     });
   }
 
-  function buatPin(pin) {
+  function buatKredensialOffline(password) {
     var salt = randomSalt();
-    return derivePin(pin, salt).then(function (pinHash) {
-      return { salt: salt, pin_hash: pinHash };
+    return deriveOfflinePassword(password, salt).then(function (passwordHash) {
+      return { salt: salt, password_hash: passwordHash };
     });
   }
 
-  function verifikasiPin(pin, salt) {
-    return derivePin(pin, salt);
+  function verifikasiPasswordOffline(password, salt) {
+    return deriveOfflinePassword(password, salt);
+  }
+
+  function ping() {
+    return callApi('ping', {});
   }
 
   function onSessionExpired(fn) {
@@ -361,7 +365,8 @@
     makeClientId: buatClientId,
     onSessionExpired: onSessionExpired,
     login: login,
-    createOfflinePin: buatPin,
-    verifyOfflinePin: verifikasiPin
+    createOfflineCredential: buatKredensialOffline,
+    verifyOfflinePassword: verifikasiPasswordOffline,
+    ping: ping
   };
 })();
