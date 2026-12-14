@@ -544,6 +544,57 @@
       : Promise.reject(new Error('Perangkat sedang offline.'));
     prosesLogin.then(function (auth) {
       var user = normalisasiUser(auth.user);
+      if (!user.id_cabang) user.id_cabang = D.id_cabang_aktif || '';
+
+      // FAST PATH: jika perangkat sudah memiliki snapshot server yang valid,
+      // buka aplikasi segera setelah autentikasi berhasil. Sync dan pembuatan
+      // hash offline tidak boleh menahan pengguna di halaman login.
+      if (D.serverInitialized && Array.isArray(D.produk) && D.produk.length) {
+        form.elements.password.value = '';
+        status.textContent = 'Login berhasil. Memperbarui data di latar belakang...';
+        masuk(user, auth.token);
+
+        KPGApi.createOfflineCredential(password).then(function (credentialHash) {
+          var credential = D.offlineUsers.find(function (x) { return x.id_user === user.id_user; });
+          if (!credential) {
+            credential = { id_user: user.id_user };
+            D.offlineUsers.push(credential);
+          }
+          credential.nama = user.nama;
+          credential.username = user.username || username;
+          credential.peran = user.peran;
+          credential.id_cabang = user.id_cabang;
+          credential.salt = credentialHash.salt;
+          credential.password_hash = credentialHash.password_hash;
+          credential.verified_at = Date.now();
+          return simpan();
+        }).catch(function (err) {
+          console.warn('Pembaruan kredensial offline tertunda:', err);
+        });
+
+        KPGApi.call('syncPull', {
+          token: auth.token,
+          since: D.lastServerSync || '',
+          id_cabang: user.peran === 'owner' ? '' : user.id_cabang
+        }).then(function (data) {
+          terapkanSyncPull(data, user);
+          produkKasirCache = null;
+          katalogLastFetchAt = 0;
+          return simpan();
+        }).then(function () {
+          if (pengguna && ['owner', 'admin'].indexOf(String(pengguna.peran || '').toLowerCase()) >= 0) siapkanPilihCabangTransaksi();
+          if ($('#hal-kasir').classList.contains('aktif')) renderPOS();
+          if ($('#hal-produk').classList.contains('aktif')) renderKelola();
+          status.textContent = 'Login berhasil. Data sudah diperbarui.';
+        }).catch(function (err) {
+          console.warn('Sinkronisasi setelah login tertunda:', err && err.message ? err.message : err);
+          status.textContent = 'Login berhasil. Data lokal tetap digunakan; sinkronisasi akan dicoba kembali.';
+        });
+        return;
+      }
+
+      // LOGIN PERTAMA / BELUM ADA SNAPSHOT: bootstrap tetap harus selesai
+      // sebelum membuka menu agar data awal dan stok cabang tidak kosong.
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
         : KPGApi.call('bootstrap', { token: auth.token });
