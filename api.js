@@ -143,7 +143,8 @@
            s.indexOf('akun terkunci') >= 0;
   }
 
-  function jsonpFallback(action, params, stickyInfo) {
+  function jsonpFallback(action, params, stickyInfo, timeoutMs) {
+    timeoutMs = Math.max(1000, Number(timeoutMs) || 45000);
     return new Promise(function (resolve, reject) {
       var cb = '__kpg_jsonp_' + Date.now() + '_' + (++sequence);
       var script = document.createElement('script');
@@ -153,7 +154,7 @@
         settled = true;
         cleanup();
         reject(new Error('GAS tidak merespons dalam 45 detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.'));
-      }, 45000);
+      }, timeoutMs);
 
       function cleanup() {
         clearTimeout(timer);
@@ -210,7 +211,10 @@
     });
   }
 
-  function callApi(action, params) {
+  function callApi(action, params, options) {
+    options = options || {};
+    var timeoutMs = Math.max(1000, Number(options.timeoutMs) || 45000);
+    var allowJsonpFallback = options.allowJsonpFallback !== false;
     params = Object.assign({}, params || {});
     var isMutation = MUTATION_ACTIONS.has(action);
     var stickyInfo = { clientId: null, fingerprint: null };
@@ -233,7 +237,7 @@
       if (controller) {
         try { controller.abort(); } catch (e) {}
       }
-    }, 45000);
+    }, timeoutMs);
 
     var fetchOpts = {
       method: 'POST',
@@ -283,9 +287,9 @@
           throw new Error('GAS tidak merespons dalam 45 detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.');
         }
         // Jika fetch POST gagal karena CORS / blokir WebView APK / network, gunakan fallback JSONP selama transisi
-        if (ALLOW_JSONP_FALLBACK) {
+        if (ALLOW_JSONP_FALLBACK && allowJsonpFallback) {
           console.warn('[KPGApi] POST gagal (' + (err && err.message) + '), beralih ke fallback JSONP untuk:', action);
-          return jsonpFallback(action, params, stickyInfo);
+          return jsonpFallback(action, params, stickyInfo, timeoutMs);
         }
         throw new Error('Gagal terhubung ke server GAS melalui POST. Periksa koneksi internet lalu coba lagi.');
       });
@@ -331,11 +335,12 @@
     username = String(username || '').trim().toLowerCase();
     password = String(password || '');
     if (!username || !password) return Promise.reject(new Error('Username dan password wajib diisi.'));
-    return callApi('loginChallenge', { username: username }).then(function (challenge) {
+    var authOptions = { timeoutMs: 8000 };
+    return callApi('loginChallenge', { username: username }, authOptions).then(function (challenge) {
       return digest(challenge.salt + '|' + password).then(function (passwordHash) {
         return digest(challenge.nonce + '|' + passwordHash);
       }).then(function (proof) {
-        return callApi('loginVerify', { username: username, nonce: challenge.nonce, proof: proof });
+        return callApi('loginVerify', { username: username, nonce: challenge.nonce, proof: proof }, authOptions);
       });
     });
   }
@@ -352,7 +357,7 @@
   }
 
   function ping() {
-    return callApi('ping', {});
+    return callApi('ping', {}, { timeoutMs: 5000 });
   }
 
   function onSessionExpired(fn) {
