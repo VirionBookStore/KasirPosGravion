@@ -522,6 +522,7 @@
     if (['owner','admin'].includes(String(k.peran||'').toLowerCase())) siapkanPilihCabangTransaksi();
     buka('kasir');
     syncPending();
+    return true;
   }
   function loginOnline(e) {
     e.preventDefault();
@@ -584,8 +585,9 @@
             id_cabang: normalisasiIdCabang(cached), offline: true
           };
           form.elements.password.value = '';
+          var berhasilMasuk = masuk(userOffline, null);
+          if (!berhasilMasuk) throw new Error('Login terverifikasi, tetapi snapshot cabang belum siap untuk mode offline. Login online dan muat cabang terlebih dahulu.');
           status.textContent = 'Login offline berhasil. Transaksi akan disinkronkan saat internet kembali.';
-          masuk(userOffline, null);
         });
       });
     }).catch(function (err) {
