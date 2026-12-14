@@ -441,11 +441,25 @@
   }
   function masuk(k, token) {
     if (k.offline) {
+      var roleOffline = normalisasiRoleUser(k);
       var cabangOffline = k.id_cabang || '';
+      // OWNER tidak terikat pada satu id_cabang di akun GAS. Gunakan cabang
+      // transaksi terakhir yang dipilih saat online agar stok lokal tepat.
+      if (roleOffline === 'owner') {
+        try { cabangOffline = localStorage.getItem('kpg-cabang-transaksi-owner') || cabangOffline || D.id_cabang_aktif || ''; } catch (e) {}
+        if (!cabangOffline && D.stokPerCabang) {
+          var cabangTersimpan = Object.keys(D.stokPerCabang).filter(function (id) {
+            return id && D.stokPerCabang[id] && Object.keys(D.stokPerCabang[id]).length;
+          });
+          if (cabangTersimpan.length === 1) cabangOffline = cabangTersimpan[0];
+        }
+      } else if (roleOffline === 'admin') {
+        try { cabangOffline = localStorage.getItem('kpg-cabang-transaksi-admin') || cabangOffline; } catch (e) {}
+      }
       var stokCabang = D.stokPerCabang && D.stokPerCabang[cabangOffline];
       if (!cabangOffline || !stokCabang) {
-        toast('Data stok cabang akun ini belum pernah disimpan di perangkat. Login online sekali saat internet tersedia.');
-        return;
+        toast('Snapshot stok cabang belum tersedia di perangkat. Saat online, pilih cabang dan tunggu produk selesai dimuat sebelum logout.');
+        return false;
       }
       D.produk.forEach(function (p) {
         // Data cabang yang belum tersimpan bukan berarti stok habis.
@@ -455,6 +469,7 @@
         }
       });
       D.id_cabang_aktif = cabangOffline;
+      if (roleOffline === 'owner') cabangTransaksiAktif = cabangOffline;
     }
     pengguna = normalisasiUser(k);
     if (pengguna.peran === 'owner') {
