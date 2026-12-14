@@ -473,7 +473,10 @@
     }
     pengguna = normalisasiUser(k);
     if (pengguna.peran === 'owner') {
-      try { cabangTransaksiAktif = localStorage.getItem('kpg-cabang-transaksi-owner') || ''; } catch (e) { cabangTransaksiAktif = ''; }
+      var cabangOwnerTersimpan = '';
+      try { cabangOwnerTersimpan = localStorage.getItem('kpg-cabang-transaksi-owner') || ''; } catch (e) {}
+      // Saat login offline, pertahankan cabang yang dipilih dari snapshot lokal.
+      cabangTransaksiAktif = cabangOwnerTersimpan || (k.offline ? (D.id_cabang_aktif || cabangTransaksiAktif) : '');
     } else if (pengguna.peran === 'admin') {
       var savedAdminCab = '';
       try { savedAdminCab = localStorage.getItem('kpg-cabang-transaksi-admin') || ''; } catch (e) {}
@@ -1081,6 +1084,9 @@ sel.value = cabangTransaksiAktif || '';
       if (cacheReady) {
         tampilkanLoaderCabangKasir = false;
         sedangMuatCabangKasir = false;
+        // Offline: snapshot lokal sudah cukup; jangan memulai request GAS yang dapat
+        // menggantung sampai timeout dan menahan proses masuk/menu.
+        if (!navigator.onLine) return D.produk;
         // Jangan menahan perpindahan cabang karena latensi GAS.
         KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
           if (rid !== nomorPermintaanCabangKasir || !Array.isArray(r.data)) return;
@@ -1185,10 +1191,21 @@ sel.value = cabangTransaksiAktif || '';
       if (rows.length) {
         dataKatalogServer = rows;
         terapkanSemuaBarangOwner(rows);
+        // Katalog lokal langsung dipakai saat offline; tidak perlu menunggu GAS.
+        if (!navigator.onLine) {
+          sedangMuatCabangKasir = false;
+          tampilkanLoaderCabangKasir = false;
+          return null;
+        }
+      } else if (!navigator.onLine) {
+        sedangMuatCabangKasir = false;
+        tampilkanLoaderCabangKasir = false;
+        throw new Error('Katalog seluruh cabang belum tersimpan di perangkat. Login online dan muat katalog sekali sebelum memakai mode offline.');
       }
       return KPGApi.call('listBarang', { token: token, id_cabang: '' });
     }).then(function (r) {
       if (requestId !== nomorPermintaanCabangKasir || r === null) return D.produk;
+      if (r === null) return D.produk;
       if (!Array.isArray(r.data)) throw new Error('Data katalog seluruh cabang tidak valid.');
       dataKatalogServer = r.data;
       katalogLastFetchAt = Date.now();
