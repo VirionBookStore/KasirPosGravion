@@ -1131,6 +1131,21 @@ sel.value = cabangTransaksiAktif || '';
         }
         throw new Error('Snapshot stok cabang belum tersedia di perangkat. Login online dan muat data cabang terlebih dahulu.');
       }
+      // Cache katalog belum ada, tetapi snapshot stok pada state lokal masih dapat dipakai.
+      if (!navigator.onLine) {
+        var snapshotCabang = D.stokPerCabang && D.stokPerCabang[cabang];
+        if (snapshotCabang && D.produk.length) {
+          D.produk.forEach(function (p) {
+            if (Object.prototype.hasOwnProperty.call(snapshotCabang, String(p.id))) p.stok = Number(snapshotCabang[String(p.id)]) || 0;
+          });
+          D.id_cabang_aktif = cabang; cabangTransaksiAktif = cabang;
+          produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
+          tampilkanLoaderCabangKasir = false; sedangMuatCabangKasir = false;
+          renderPOS();
+          return D.produk;
+        }
+        throw new Error('Snapshot stok cabang belum tersedia di perangkat. Login online dan muat data cabang terlebih dahulu.');
+      }
       // Cache belum tersedia: fallback ke pemuatan server normal.
       tampilkanLoaderCabangKasir = true; sedangMuatCabangKasir = true;
       return KPGApi.call('listBarang', { token: token, id_cabang: cabang }).then(function (r) {
