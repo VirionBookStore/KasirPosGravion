@@ -153,7 +153,7 @@
         if (settled) return;
         settled = true;
         cleanup();
-        reject(new Error('GAS tidak merespons dalam 45 detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.'));
+        reject(new Error('GAS tidak merespons dalam ' + Math.ceil(timeoutMs / 1000) + ' detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.'));
       }, timeoutMs);
 
       function cleanup() {
@@ -284,7 +284,7 @@
           throw err;
         }
         if (timedOut || (err && err.name === 'AbortError')) {
-          throw new Error('GAS tidak merespons dalam 45 detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.');
+          throw new Error('GAS tidak merespons dalam ' + Math.ceil(timeoutMs / 1000) + ' detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.');
         }
         // Jika fetch POST gagal karena CORS / blokir WebView APK / network, gunakan fallback JSONP selama transisi
         if (ALLOW_JSONP_FALLBACK && allowJsonpFallback) {
