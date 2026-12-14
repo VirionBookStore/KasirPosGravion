@@ -538,7 +538,11 @@
     status.textContent = 'Memeriksa akun...';
     tombol.disabled = true;
 
-    KPGApi.login(username, password).then(function (auth) {
+    // Jika sistem operasi menyatakan offline, lewati seluruh request autentikasi jaringan.
+    var prosesLogin = navigator.onLine
+      ? KPGApi.login(username, password)
+      : Promise.reject(new Error('Perangkat sedang offline.'));
+    prosesLogin.then(function (auth) {
       var user = normalisasiUser(auth.user);
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
